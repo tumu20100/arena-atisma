@@ -611,6 +611,7 @@
     setAtmos(id);
     camera.updateProjectionMatrix();
     document.body.classList.toggle('lootmap', !!map.loot);
+    document.body.classList.toggle('zmode', mode === 'zombie');
     if (id === 'island' || id === 'town') buildIsland(map); else buildArena(map);
   }
   buildWorld('arena');
@@ -639,7 +640,9 @@
     me.gr = m.gr | 0; me.sm = m.sm | 0; me.sc = !!m.sc; me.su = !!m.su;
     if (m.hp != null) me.hp = m.hp;
   }
-  function refill() { me.ammo = ORDER.map(function (id) { return W[id].mag; }); me.reloading = false; }
+  me.perks = { dmg: 0, mag: 0, reload: 0, regen: 0 }; me.pts = 0;
+  function magOf(id) { return Math.round(W[id].mag * (1 + 0.4 * me.perks.mag)); }
+  function refill() { me.ammo = ORDER.map(function (id) { return magOf(id); }); me.reloading = false; }
   refill();
 
   /* ======================= Səs ======================= */
@@ -679,6 +682,8 @@
     lp.frequency.setValueAtTime(c.f, t); lp.frequency.exponentialRampToValueAtTime(200, t + c.d);
     var g = a.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + c.d);
     n.connect(lp); lp.connect(g); g.connect(dest(a));
+    var wb = wetBus(a);
+    if (wb) { var wg = a.createGain(); wg.gain.value = wid === 'boom' ? 0.9 : Math.min(1, 0.35 + c.d); g.connect(wg); wg.connect(wb); }
     n.start(t, Math.random() * 0.5); n.stop(t + c.d + 0.05);
     var o = a.createOscillator(); o.type = 'sine';
     o.frequency.setValueAtTime(c.low * 2, t); o.frequency.exponentialRampToValueAtTime(c.low * 0.5, t + c.d);
@@ -704,6 +709,107 @@
     n.start(t, Math.random() * 0.6); n.stop(t + 0.09);
   }
   function clickSound() { tone(900, 0.04, 0.12, 'square'); }
+  // yer səthinə görə addım səsi: otluq, beton, taxta
+  function surfaceAt(x, z) {
+    var m = S.map;
+    if (!m || !m.houses || !m.houses.length) return 'concrete';
+    for (var i = 0; i < m.houses.length; i++) {
+      var h = m.houses[i];
+      if (Math.abs(x - h.cx) < h.w / 2 && Math.abs(z - h.cz) < h.d / 2) return 'wood';
+    }
+    return me.y > 0.5 ? 'wood' : 'grass';
+  }
+  function stepSurf(vol, surf) {
+    if (!settings.sound || !settings.steps) return;
+    var a = audio(); if (!a) return;
+    var t = a.currentTime, n = a.createBufferSource(); n.buffer = noise(a);
+    var f = a.createBiquadFilter(), g = a.createGain(), dur = 0.07;
+    if (surf === 'grass') { f.type = 'lowpass'; f.frequency.value = 380 + Math.random() * 120; vol *= 0.9; dur = 0.11; }
+    else if (surf === 'wood') {
+      f.type = 'lowpass'; f.frequency.value = 650 + Math.random() * 200; dur = 0.09;
+      var o = a.createOscillator(), og = a.createGain();
+      o.frequency.setValueAtTime(150 + Math.random() * 30, t); o.frequency.exponentialRampToValueAtTime(70, t + 0.08);
+      og.gain.setValueAtTime(vol * 1.3, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+      o.connect(og); og.connect(dest(a)); o.start(t); o.stop(t + 0.1);
+    } else { f.type = 'bandpass'; f.frequency.value = 1100 + Math.random() * 500; f.Q.value = 0.9; vol *= 1.2; dur = 0.06; }
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    n.connect(f); f.connect(g); g.connect(dest(a));
+    n.start(t, Math.random() * 0.6); n.stop(t + dur + 0.02);
+  }
+  // əks-səda: yaradılmış impuls cavabı ilə reverb
+  var wetIn = null;
+  function wetBus(a) {
+    if (wetIn) return wetIn;
+    try {
+      var len = Math.floor(a.sampleRate * 1.7), buf = a.createBuffer(2, len, a.sampleRate);
+      for (var ch = 0; ch < 2; ch++) {
+        var d = buf.getChannelData(ch);
+        for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
+      }
+      var cv = a.createConvolver(); cv.buffer = buf;
+      var lp = a.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400;
+      var out = a.createGain(); out.gain.value = 0.55;
+      wetIn = a.createGain(); wetIn.gain.value = 1;
+      wetIn.connect(cv); cv.connect(lp); lp.connect(out); out.connect(dest(a));
+    } catch (e) { wetIn = null; }
+    return wetIn;
+  }
+  function zdie(dist, zt) {
+    if (!settings.sound) return;
+    var a = audio(); if (!a) return;
+    var vol = clamp(1 - dist / 35, 0, 1) * (zt === 4 ? 0.5 : 0.25);
+    if (vol < 0.01) return;
+    var t = a.currentTime, base = zt === 4 ? 60 : zt === 2 ? 80 : zt === 1 ? 170 : 120;
+    var o = a.createOscillator(), g = a.createGain(), f = a.createBiquadFilter();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(base * 1.3, t); o.frequency.exponentialRampToValueAtTime(base * 0.35, t + (zt === 4 ? 1.4 : 0.8));
+    f.type = 'lowpass'; f.frequency.value = 500;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + (zt === 4 ? 1.5 : 0.9));
+    o.connect(f); f.connect(g); g.connect(dest(a)); o.start(t); o.stop(t + 1.6);
+  }
+  // fon səsləri: külək, uzaq ulama (zombi şəhəri), quş səsləri (açıq dünya)
+  var amb = { map: '', src: null, g: null, base: 0, next: 0 };
+  function ambientUpdate(now) {
+    if (!actx || actx.state !== 'running') return;
+    var id = S.map ? S.map.id : '';
+    if (id !== amb.map) {
+      if (amb.src) { try { amb.src.stop(); } catch (e) {} amb.src = null; amb.g = null; }
+      amb.map = id;
+      if (id === 'arena' || !id) return;
+      var town = id === 'town';
+      var src = actx.createBufferSource(); src.buffer = noise(actx); src.loop = true;
+      var bp = actx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = town ? 240 : 360; bp.Q.value = 0.6;
+      var g = actx.createGain(); g.gain.value = 0;
+      src.connect(bp); bp.connect(g); g.connect(dest(actx)); src.start();
+      amb.src = src; amb.g = g; amb.base = town ? 0.09 : 0.04; amb.next = now + 3000;
+    }
+    if (!amb.g) return;
+    amb.g.gain.setTargetAtTime(amb.base * (0.65 + 0.35 * Math.sin(now / 3300) + 0.2 * Math.sin(now / 1170)), actx.currentTime, 0.6);
+    if (now > amb.next) {
+      var town2 = amb.map === 'town', t = actx.currentTime;
+      amb.next = now + (town2 ? 9000 + Math.random() * 15000 : 5000 + Math.random() * 9000);
+      if (town2) {
+        if (Math.random() < 0.6) {
+          var o = actx.createOscillator(), og = actx.createGain(), lp = actx.createBiquadFilter();
+          o.type = 'sawtooth'; o.frequency.setValueAtTime(160 + Math.random() * 60, t); o.frequency.linearRampToValueAtTime(240, t + 0.9); o.frequency.exponentialRampToValueAtTime(90, t + 2.4);
+          lp.type = 'lowpass'; lp.frequency.value = 420;
+          og.gain.setValueAtTime(0.0001, t); og.gain.linearRampToValueAtTime(0.06, t + 0.7); og.gain.exponentialRampToValueAtTime(0.0005, t + 2.5);
+          o.connect(lp); lp.connect(og); og.connect(dest(actx)); o.start(t); o.stop(t + 2.6);
+        } else {
+          var nb = actx.createBufferSource(); nb.buffer = noise(actx);
+          var bf = actx.createBiquadFilter(); bf.type = 'bandpass'; bf.frequency.value = 900 + Math.random() * 900; bf.Q.value = 6;
+          var ng = actx.createGain(); ng.gain.setValueAtTime(0.05, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+          nb.connect(bf); bf.connect(ng); ng.connect(dest(actx)); nb.start(t, Math.random() * 0.5); nb.stop(t + 0.55);
+        }
+      } else {
+        for (var k = 0; k < 2 + ((Math.random() * 3) | 0); k++) {
+          var bo = actx.createOscillator(), bg = actx.createGain(), tt = t + k * 0.13, f0 = 2800 + Math.random() * 1400;
+          bo.frequency.setValueAtTime(f0, tt); bo.frequency.exponentialRampToValueAtTime(f0 * 1.35, tt + 0.08);
+          bg.gain.setValueAtTime(0.0001, tt); bg.gain.linearRampToValueAtTime(0.025, tt + 0.02); bg.gain.exponentialRampToValueAtTime(0.0005, tt + 0.1);
+          bo.connect(bg); bg.connect(dest(actx)); bo.start(tt); bo.stop(tt + 0.12);
+        }
+      }
+    }
+  }
 
   /* ======================= Silah modelləri (birinci şəxs) ======================= */
   function ph(color, spec, shin, extra) {
@@ -1241,7 +1347,7 @@
     scene.add(g);
     var r = {
       id: id, bot: true, zt: zt, group: g, bodyMat: { dispose: function () {}, color: { copy: function () {} } }, aim: aim, legL: legL, legR: legR, gun: new THREE.Group(), helmet: new THREE.Group(),
-      arms: arms, head: head, jaw: jaw, tag: null, tagKey: '', buf: [], alive: true, diedAt: 0, dyingUntil: 0, seen: 0, walkT: Math.random() * 6, lx: 0, lz: 0, hp: 100,
+      arms: arms, head: head, jaw: jaw, zi: zi, hitAt: 0, tag: null, tagKey: '', buf: [], alive: true, diedAt: 0, dyingUntil: 0, seen: 0, walkT: Math.random() * 6, lx: 0, lz: 0, hp: 100,
       crouch: false, cr: 0, hm: 0, wi: RIFLE, biteAt: 0, nextGroan: performance.now() + 500 + Math.random() * 3000
     };
     return r;
@@ -1254,6 +1360,8 @@
     var lunge = clamp(1 - (now - r.biteAt) / 280, 0, 1);
     r.arms.rotation.x = Math.sin(w * 0.6) * 0.07 - lunge * 0.45;
     r.arms.position.z = -lunge * 0.22;
+    var fl = clamp(1 - (now - r.hitAt) / 220, 0, 1);
+    r.zi.rotation.x = -fl * 0.2;
     r.jaw.position.y = -0.2 - lunge * 0.06 - Math.abs(Math.sin(w * 0.3)) * 0.015;
     if (r.alive && now > r.nextGroan) {
       var d = Math.hypot(r.group.position.x - camera.position.x, r.group.position.z - camera.position.z);
@@ -1319,8 +1427,10 @@
     if (r.tag) r.tag.scale.set(1.6, 0.4 / r.group.scale.y, 1);
     if (r.zt != null) zombieAnim(r, now, speed);
     if (!r.alive) {
-      var p = clamp((now - r.diedAt) / 350, 0, 1);
-      r.group.rotation.x = p * Math.PI / 2;
+      var dd = now - r.diedAt, dur = r.zt === 4 ? 800 : r.zt != null ? 480 : 350;
+      var p = clamp(dd / dur, 0, 1);
+      r.group.rotation.x = (r.zt != null ? -1 : 1) * p * Math.PI / 2;
+      if (r.zt != null && dd > 900) r.group.position.y -= clamp((dd - 900) / 700, 0, 1) * 0.45;
       if (r.tag) r.tag.visible = false;
       r.group.visible = now - r.diedAt < 1600;
     } else {
@@ -1364,13 +1474,125 @@
     scene.add(sp);
     fx.push({ m: sp, t0: now, life: 420, kind: 'puff', y0: p.y });
   }
+
+  /* ---- gülləçıxartma, deşiklər, qan, zədə rəqəmləri ---- */
+  var gShell = new THREE.CylinderGeometry(0.011, 0.011, 0.045, 6);
+  var mShell = new THREE.MeshPhongMaterial({ color: 0xd8a83c, specular: 0xffffff, shininess: 90 });
+  var mShellRed = new THREE.MeshPhongMaterial({ color: 0xb0301c, specular: 0x555555, shininess: 30 });
+  var gBlood = new THREE.SphereGeometry(0.035, 5, 4);
+  var mBloodH = new THREE.MeshBasicMaterial({ color: 0xaa1010 });
+  var mBloodZ = new THREE.MeshBasicMaterial({ color: 0x3a4a14 });
+  var puffRed = softTex('rgba(150,12,12,.85)', 'rgba(150,12,12,0)');
+  var puffGreen = softTex('rgba(70,95,20,.85)', 'rgba(70,95,20,0)');
+  var holeTex = canvasTex(64, function (g, s) {
+    var gr = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+    gr.addColorStop(0, 'rgba(10,10,10,.95)'); gr.addColorStop(0.28, 'rgba(18,18,18,.9)');
+    gr.addColorStop(0.5, 'rgba(60,55,50,.45)'); gr.addColorStop(1, 'rgba(60,55,50,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, s, s);
+    var r = rng(5);
+    for (var i = 0; i < 9; i++) { g.strokeStyle = 'rgba(25,25,25,.5)'; g.lineWidth = 1; g.beginPath(); g.moveTo(s / 2, s / 2); var a = r() * 6.3, l = 14 + r() * 16; g.lineTo(s / 2 + Math.cos(a) * l, s / 2 + Math.sin(a) * l); g.stroke(); }
+  }, true);
+  var gHole = new THREE.PlaneGeometry(0.14, 0.14);
+  var mHole = new THREE.MeshBasicMaterial({ map: holeTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  var decals = [], DECAL_MAX = 60;
+  function decalAt(end, from) {
+    var m = new THREE.Mesh(gHole, mHole);
+    if (end.y < 0.06) { m.rotation.x = -Math.PI / 2; m.position.set(end.x, 0.02, end.z); }
+    else {
+      var d = from.clone().sub(end).normalize();
+      m.position.copy(end).addScaledVector(d, 0.025);
+      m.lookAt(from);
+      m.rotateZ(Math.random() * 6.28);
+    }
+    scene.add(m);
+    decals.push(m);
+    if (decals.length > DECAL_MAX) scene.remove(decals.shift());
+  }
+  function bloodAt(end, from, zomb) {
+    var now = performance.now();
+    var dir = end.clone().sub(from).normalize();
+    var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: zomb ? puffGreen : puffRed, transparent: true, opacity: 0.8, depthWrite: false }));
+    sp.position.copy(end); sp.scale.set(0.2, 0.2, 1); scene.add(sp);
+    fx.push({ m: sp, t0: now, life: 380, kind: 'puff', y0: end.y });
+    if (fx.length > 200) return;
+    for (var i = 0; i < 5; i++) {
+      var m = new THREE.Mesh(gBlood, zomb ? mBloodZ : mBloodH);
+      m.position.copy(end); scene.add(m);
+      fx.push({ m: m, t0: now, last: now, life: 600 + Math.random() * 300, kind: 'blood', s0: 1,
+        vx: dir.x * (1 + Math.random() * 2) + (Math.random() - 0.5) * 2, vy: 0.8 + Math.random() * 1.6, vz: dir.z * (1 + Math.random() * 2) + (Math.random() - 0.5) * 2 });
+    }
+  }
+  function ejectShell(wid, pos, yaw, own) {
+    if (fx.length > 190) return;
+    var m = new THREE.Mesh(gShell, wid === 'shotgun' ? mShellRed : mShell);
+    var rx = Math.cos(yaw), rz = -Math.sin(yaw), fxx = -Math.sin(yaw), fzz = -Math.cos(yaw);
+    m.position.set(pos.x + rx * 0.22 + fxx * 0.3, pos.y - 0.1, pos.z + rz * 0.22 + fzz * 0.3);
+    m.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+    if (wid === 'shotgun') m.scale.set(1.5, 1.2, 1.5);
+    else if (wid === 'sniper' || wid === 'awm') m.scale.set(1.3, 1.8, 1.3);
+    scene.add(m);
+    var now = performance.now();
+    fx.push({ m: m, t0: now, last: now, life: 2600, kind: 'shell', s0: 1, own: own, bounces: 0,
+      vx: rx * (1.6 + Math.random()) + fxx * 0.3, vy: 1.6 + Math.random() * 1.2, vz: rz * (1.6 + Math.random()) + fzz * 0.3,
+      sx: (Math.random() - 0.5) * 20, sz: (Math.random() - 0.5) * 20 });
+  }
+  var floatCount = 0;
+  function floatText(r, text, color) {
+    if (floatCount > 10) return;
+    var zs = [1, 0.94, 1.3, 1, 1.75][r.zt != null ? r.zt : 0];
+    var cv = document.createElement('canvas'); cv.width = 128; cv.height = 48;
+    var g = cv.getContext('2d');
+    g.font = '700 32px Rajdhani, Segoe UI, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,.8)'; g.strokeText(text, 64, 26);
+    g.fillStyle = color; g.fillText(text, 64, 26);
+    var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, depthTest: false }));
+    sp.position.set(r.group.position.x + (Math.random() - 0.5) * 0.4, r.group.position.y + 1.9 * zs + 0.2, r.group.position.z);
+    sp.scale.set(0.8, 0.3, 1);
+    scene.add(sp);
+    floatCount++;
+    fx.push({ m: sp, t0: performance.now(), life: 850, kind: 'text', y0: sp.position.y });
+  }
+  function hitRemoteAt(end) {
+    var found = null;
+    remotes.forEach(function (r) {
+      if (found || !r.alive) return;
+      var zs = [1, 0.94, 1.3, 1, 1.75][r.zt != null ? r.zt : 0];
+      var p = r.group.position;
+      if (Math.abs(end.x - p.x) < 0.7 * zs && Math.abs(end.z - p.z) < 0.7 * zs && end.y > p.y - 0.1 && end.y < p.y + 2.1 * zs) found = r;
+    });
+    return found;
+  }
   function updateFx(now) {
     for (var i = fx.length - 1; i >= 0; i--) {
       var e = fx[i], p = (now - e.t0) / e.life;
       if (p >= 1) {
         scene.remove(e.m);
         if (e.kind === 'puff') e.m.material.dispose();
+        if (e.kind === 'text') { e.m.material.map.dispose(); e.m.material.dispose(); floatCount--; }
         fx.splice(i, 1);
+        continue;
+      }
+      if (e.kind === 'blood' || e.kind === 'shell') {
+        var fdt = Math.min(0.05, (now - e.last) / 1000); e.last = now;
+        e.vy -= 9.8 * fdt;
+        e.m.position.x += e.vx * fdt; e.m.position.y += e.vy * fdt; e.m.position.z += e.vz * fdt;
+        if (e.kind === 'shell') {
+          e.m.rotation.x += e.sx * fdt; e.m.rotation.z += e.sz * fdt;
+          if (e.m.position.y < 0.02 && e.vy < 0) {
+            e.m.position.y = 0.02;
+            if (e.bounces < 2) { e.vy *= -0.35; e.vx *= 0.6; e.vz *= 0.6; e.sx *= 0.4; e.sz *= 0.4; e.bounces++; if (e.own) tone(3300 - e.bounces * 600, 0.03, 0.03, 'triangle'); }
+            else { e.vx = e.vy = e.vz = 0; e.sx = e.sz = 0; }
+          }
+          if (p > 0.8) e.m.scale.setScalar(Math.max(0.01, (1 - (p - 0.8) / 0.2)));
+        } else {
+          if (e.m.position.y < 0.02) { e.m.position.y = 0.02; e.vx = e.vz = e.vy = 0; }
+          e.m.scale.setScalar(Math.max(0.05, 1 - p * 0.6));
+        }
+        continue;
+      }
+      if (e.kind === 'text') {
+        e.m.position.y = e.y0 + p * 0.8;
+        e.m.material.opacity = p < 0.6 ? 1 : 1 - (p - 0.6) / 0.4;
         continue;
       }
       if (e.kind === 'tracer') e.m.scale.set(e.s0 * (1 - p), e.s0 * (1 - p), e.len);
@@ -1423,14 +1645,111 @@
     slotsEl.appendChild(s);
   });
 
+
+  /* ======================= Zombi rejimi: mağaza, fənər, dostu qaldırma ======================= */
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (ch) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]; }); }
+  var wsumT = 0, revBar = 0, revBarUntil = 0, reviveHold = false, nearGrave = 0, lastRev = 0;
+  var SHOP_UI = [
+    { k: 'dmg', name: 'Güclü güllə', desc: 'Zombilərə +15% zədə', prices: [250, 400, 600] },
+    { k: 'mag', name: 'Böyük məqazin', desc: 'Məqazin +40%', prices: [200, 350] },
+    { k: 'reload', name: 'Sürətli doldurma', desc: 'Doldurma 25% sürətli', prices: [150, 250] },
+    { k: 'regen', name: 'Regenerasiya', desc: '5 san zədəsiz qalsan +2 can/san', prices: [200] },
+    { k: 'grenade', name: 'Qumbara', desc: '+2 qumbara', price: 60 },
+    { k: 'medkit', name: 'Tibbi çanta', desc: 'Canı 100-ə qaldırır', price: 120 },
+    { k: 'helmet2', name: 'Kask 2', desc: '2-ci səviyyə kask', price: 250 },
+    { k: 'armor2', name: 'Bədənlik 2', desc: '2-ci səviyyə bədənlik', price: 300 },
+    { k: 'helmet3', name: 'Kask 3', desc: '3-cü səviyyə kask', price: 500 },
+    { k: 'armor3', name: 'Bədənlik 3', desc: '3-cü səviyyə bədənlik', price: 600 }
+  ];
+  function shopOpen() { return !$('shop').hidden; }
+  function renderShop() {
+    var el = $('shop-list'); if (!el) return;
+    $('shop-pts').textContent = 'XAL: ' + me.pts;
+    var h = '';
+    for (var i = 0; i < SHOP_UI.length; i++) {
+      var it = SHOP_UI[i], price, lvl = '', maxed = false;
+      if (it.prices) { var lv = me.perks[it.k] | 0; maxed = lv >= it.prices.length; price = maxed ? 0 : it.prices[lv]; lvl = ' <em>' + lv + '/' + it.prices.length + '</em>'; }
+      else price = it.price;
+      var dis = maxed || me.pts < price;
+      h += '<button type="button" class="shopi' + (dis ? ' dis' : '') + '" data-k="' + it.k + '"><b>' + it.name + lvl + '</b><span>' + it.desc + '</span><i>' + (maxed ? 'MAKS' : price + ' xal') + '</i></button>';
+    }
+    el.innerHTML = h;
+  }
+  function openShop() {
+    if (!joined || mode !== 'zombie') return;
+    renderShop();
+    $('shop').hidden = false;
+    try { document.exitPointerLock(); } catch (e) {}
+    updatePause();
+  }
+  function closeShop() { $('shop').hidden = true; updatePause(); }
+  function toggleShop() { if (shopOpen()) closeShop(); else openShop(); }
+  $('shop-list').addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('.shopi') : null;
+    if (!b || b.classList.contains('dis')) return;
+    audio(); send({ t: 'buy', k: b.getAttribute('data-k') }); clickSound();
+  });
+  $('shop-close').addEventListener('click', function () { closeShop(); lockPointer(); });
+
+  // fənər
+  var flashL = new THREE.SpotLight(0xfff0d0, 0, 34, 0.5, 0.55, 1.3);
+  scene.add(flashL); scene.add(flashL.target);
+  var flOn = true, _fd = new THREE.Vector3();
+  function updateFlashlight() {
+    var on = mode === 'zombie' && flOn && joined && me.alive;
+    flashL.intensity = on ? 2.1 * (0.94 + Math.random() * 0.06) : 0;
+    if (!on) return;
+    camera.getWorldDirection(_fd);
+    flashL.position.copy(camera.position);
+    flashL.target.position.set(camera.position.x + _fd.x * 8, camera.position.y + _fd.y * 8, camera.position.z + _fd.z * 8);
+  }
+  function toggleFlash() { if (mode !== 'zombie') return; flOn = !flOn; clickSound(); }
+
+  // məzarlar (yıxılmış dostlar)
+  var graves = new Map();
+  var gBeam = new THREE.CylinderGeometry(0.22, 0.22, 9, 10, 1, true), gStone = new THREE.BoxGeometry(0.5, 0.9, 0.16);
+  var mBeam = new THREE.MeshBasicMaterial({ color: 0xff3a2a, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+  var mStone = new THREE.MeshLambertMaterial({ color: 0x777b80 });
+  function addGrave(m) {
+    removeGrave(m.id);
+    if (m.id === me.id) return;
+    var g = new THREE.Group();
+    var b = new THREE.Mesh(gBeam, mBeam); b.position.y = 4.5; g.add(b);
+    var s = new THREE.Mesh(gStone, mStone); s.position.y = 0.45; g.add(s);
+    g.position.set(m.x, 0, m.z);
+    scene.add(g);
+    graves.set(m.id, { g: g, x: m.x, z: m.z, name: m.name });
+  }
+  function removeGrave(id) { var e = graves.get(id); if (e) { scene.remove(e.g); graves.delete(id); } }
+  function clearGraves() { graves.forEach(function (e) { scene.remove(e.g); }); graves.clear(); }
+  function updateRevive(now) {
+    var best = 0, bd = 2.6, bname = '';
+    if (mode === 'zombie' && me.alive && !car.id) {
+      graves.forEach(function (e, id) {
+        var d = Math.hypot(e.x - me.x, e.z - me.z);
+        if (d < bd) { bd = d; best = id; bname = e.name; }
+      });
+    }
+    nearGrave = best;
+    var pr = $('revprompt');
+    pr.hidden = !best;
+    if (best) {
+      pr.textContent = (IS_TOUCH ? 'MİN düyməsini basılı saxla' : 'E düyməsini basılı saxla') + ': ' + bname + ' adlı dostu qaldır';
+      if (reviveHold && locked() && now - lastRev > 200) { lastRev = now; send({ t: 'revive', id: best }); }
+    }
+    var rb = $('revbar');
+    rb.hidden = !(best && now < revBarUntil);
+    if (!rb.hidden) $('revfill').style.width = Math.round(revBar * 100) + '%';
+  }
   function updateHUD() {
+    setText('pts', mode === 'zombie' ? 'XAL ' + me.pts + '  ·  B: mağaza' : '');
     var w = W[ORDER[me.wi]];
     var armed = !!me.own[me.wi];
     var isLoot = !!(S.map && S.map.loot), nOwn = me.own.filter(Boolean).length;
     setText('wname', armed ? w.name + (isLoot ? '  ·  ' + nOwn + '/' + S.MAX_SLOTS + '  ·  Q: at' : '') : 'SİLAHSIZ');
     var ammo = me.ammo[me.wi];
-    setHTML('ammo', !armed ? '<small>Evlərdən silah tap</small>' : me.reloading ? 'DOLDURULUR' : ammo + '<small> / ' + w.mag + '</small>');
-    $('ammo').classList.toggle('low', armed && !me.reloading && ammo <= Math.ceil(w.mag * 0.25));
+    setHTML('ammo', !armed ? '<small>Evlərdən silah tap</small>' : me.reloading ? 'DOLDURULUR' : ammo + '<small> / ' + magOf(w.id) + '</small>');
+    $('ammo').classList.toggle('low', armed && !me.reloading && ammo <= Math.ceil(magOf(w.id) * 0.25));
     for (var i = 0; i < slotsEl.children.length; i++) {
       slotsEl.children[i].classList.toggle('on', armed && i === me.wi);
       slotsEl.children[i].classList.toggle('off', !me.own[i]);
@@ -2006,25 +2325,36 @@
         if (m.acid) tone(300, 0.25, clamp(1 - dist / 40, 0, 1) * 0.15, 'sawtooth');
         else shotSound(wid, clamp(1 - dist / (m.s ? 25 : 70), 0, 1) * (m.s ? 0.2 : 0.5));
         if (!m.s && !m.acid) spark(start, now, 1.4);
+        if (!m.acid && r && dist < 30 && !m.s) ejectShell(wid, start, r.group.rotation.y, false);
       }
       if (!m.s && !m.acid && !(m.id === me.id && me.su)) { flashLight.position.copy(start); flashLightUntil = now + 55; }
       for (var i = 0; i < m.e.length; i++) {
         var end = new THREE.Vector3(m.e[i][0], m.e[i][1], m.e[i][2]);
         tracer(start, end, now, m.acid);
+        var hr = m.acid ? null : hitRemoteAt(end);
+        if (hr) { bloodAt(end, o, hr.zt != null); hr.hitAt = now; continue; }
         spark(end, now, 0.8);
-        if (end.y < 3.5 && Math.abs(end.x) < 32 && Math.abs(end.z) < 32) puff(end, now);
+        var wr = (W[wid] || W.rifle).range;
+        if (!m.acid && Math.abs(o.distanceTo(end) - wr) > 0.6 && end.distanceTo(camera.position) < 70) {
+          decalAt(end, o);
+          if (end.y < 3.5) puff(end, now);
+        }
       }
     },
     hit: function (m) {
       hitMarker(m.head, m.kill, m.helm);
       if (m.kill) { tone(660, 0.12, 0.2, 'triangle'); setTimeout(function () { tone(990, 0.18, 0.2, 'triangle'); }, 90); }
       else if (m.helm) tone(2600, 0.07, 0.16, 'triangle');
-      else tone(m.head ? 1700 : 1200, 0.05, 0.18, 'square');
+      else if (m.head) { tone(2300, 0.1, 0.2, 'triangle'); setTimeout(function () { tone(3400, 0.14, 0.12, 'sine'); }, 30); }
+      else tone(1200, 0.05, 0.18, 'square');
+      var vr = remotes.get(m.v);
+      if (vr && m.dmg) floatText(vr, '-' + m.dmg, m.kill ? '#ff5a4a' : m.head ? '#ffd23a' : '#ffffff');
     },
     hurt: function (m) {
       me.hp = m.hp;
       if (m.hm != null) me.helmet = m.hm;
       if (m.am != null) me.armor = m.am;
+      if (m.quiet) return;
       me.shake = 0.25;
       flashVig();
       showDir(m.ax, m.az);
@@ -2036,6 +2366,7 @@
       addFeed(text, (m.k === me.id || m.v === me.id) ? 'me' : '');
       var r = remotes.get(m.v);
       if (r) {
+        if (r.zt != null && r.alive) zdie(Math.hypot(r.group.position.x - camera.position.x, r.group.position.z - camera.position.z), r.zt);
         var tn = performance.now();
         r.dyingUntil = tn + 1700;
         if (r.alive) { r.alive = false; r.diedAt = tn; }
@@ -2045,7 +2376,7 @@
         me.fireHeld = false; me.ads = false;
         document.body.classList.remove('ads', 'scoped');
         car.id = 0;
-        if (!ended) showMsg('Öldün', (mode === 'coop' || mode === 'zombie') ? 'Növbəti dalğada canlanacaqsan' : 'Tezliklə canlanacaqsan');
+        if (!ended) showMsg('Öldün', mode === 'zombie' ? 'Dostun səni qaldıra bilər, yoxsa növbəti mərhələdə canlanacaqsan' : mode === 'coop' ? 'Növbəti dalğada canlanacaqsan' : 'Tezliklə canlanacaqsan');
         setTimeout(openLoadout, 1300);
       }
     },
@@ -2058,6 +2389,16 @@
         tone(220, 0.4, 0.25, 'sawtooth');
       }
     },
+    pts: function (m) { me.pts = m.v | 0; if (m.perks) me.perks = m.perks; renderShop(); },
+    grave: function (m) { if (m.a) addGrave(m); else removeGrave(m.id); },
+    rev: function (m) { revBar = m.p; revBarUntil = performance.now() + 600; },
+    wavesum: function (m) {
+      var h = '<h3>MƏRHƏLƏ ' + m.n + ' BİTDİ</h3><table><tr><th>Oyunçu</th><th>Zombi</th><th>Xal</th></tr>';
+      for (var i = 0; i < m.rows.length; i++) h += '<tr><td>' + esc(m.rows[i][0]) + '</td><td>' + m.rows[i][1] + '</td><td>' + m.rows[i][2] + '</td></tr>';
+      $('wsum').innerHTML = h + '</table><p>B: mağaza · L: fənər</p>';
+      $('wsum').hidden = false;
+      clearTimeout(wsumT); wsumT = setTimeout(function () { $('wsum').hidden = true; }, 9000);
+    },
     zhit: function (m) { var r = remotes.get(m.id); if (r) r.biteAt = performance.now(); },
     loot: function (m) { if (m.a) addLoot(m.id, m.ty, m.x, m.z); else removeLoot(m.id); },
     lootall: function (m) { clearLoot(); m.loot.forEach(function (l) { addLoot(l[0], l[1], l[2], l[3]); }); },
@@ -2065,7 +2406,7 @@
       var wi = ORDER.indexOf(m.ty), wasArmed = anyOwn();
       applyInv(m);
       if (wi >= 0) {
-        me.ammo[wi] = W[m.ty].mag;
+        me.ammo[wi] = magOf(m.ty);
         if (!wasArmed) { me.wi = wi; me.reloading = false; me.switchEnd = performance.now() + 250; }
       }
       showMsg(lootName(m.ty) + ' götürüldü', '', 1400);
@@ -2098,6 +2439,7 @@
     },
     reset: function () {
       ended = false;
+      me.pts = 0; me.perks = { dmg: 0, mag: 0, reload: 0, regen: 0 }; clearGraves(); renderShop();
       clearMsg();
       updateBoardVisibility();
       addFeed('Yeni oyun başladı');
@@ -2243,7 +2585,7 @@
     $('fsbtn').title = document.fullscreenElement ? 'Tam ekrandan çıx' : 'Tam ekran';
   });
   function updatePause() {
-    $('pause').hidden = IS_TOUCH || !(joined && !locked() && $('dc').hidden && !chatting() && $('loadout').hidden);
+    $('pause').hidden = IS_TOUCH || !(joined && !locked() && $('dc').hidden && !chatting() && $('loadout').hidden && $('shop').hidden);
   }
   document.addEventListener('pointerlockchange', updatePause);
   $('pause').addEventListener('click', function () { audio(); lockPointer(); goFullscreen(); });
@@ -2292,7 +2634,9 @@
     else if (e.code === 'KeyR') startReload(performance.now());
     else if (e.code === 'Enter') { openChat(); e.preventDefault(); }
     else if (e.code === 'KeyF') toggleFullscreen();
-    else if (e.code === 'KeyE') interact();
+    else if (e.code === 'KeyE') { if (nearGrave && me.alive) reviveHold = true; else interact(); }
+    else if (e.code === 'KeyB' && mode === 'zombie') toggleShop();
+    else if (e.code === 'KeyL') toggleFlash();
     else if (e.code === 'KeyQ') dropWeapon();
     else if (e.code === 'KeyG') throwNade('frag');
     else if (e.code === 'KeyH') throwNade('smoke');
@@ -2300,6 +2644,7 @@
   });
   document.addEventListener('keyup', function (e) {
     keys[e.code] = false;
+    if (e.code === 'KeyE') reviveHold = false;
     if (e.code === 'Tab') { boardHeld = false; updateBoardVisibility(); }
   });
   window.addEventListener('blur', function () { keys = {}; me.fireHeld = false; });
@@ -2321,10 +2666,10 @@
   }
   function startReload(now) {
     var w = W[ORDER[me.wi]];
-    if (!me.alive || !me.own[me.wi] || me.reloading || me.ammo[me.wi] >= w.mag) return;
+    if (!me.alive || !me.own[me.wi] || me.reloading || me.ammo[me.wi] >= magOf(w.id)) return;
     me.reloading = true;
     me.reloadStart = now;
-    me.reloadEnd = now + w.reload;
+    me.reloadEnd = now + w.reload * (1 - 0.25 * me.perks.reload);
     clickSound();
   }
   function tryFire(now) {
@@ -2339,6 +2684,7 @@
     var cp = Math.cos(me.pitch);
     send({ t: 'shoot', w: w.id, dx: -Math.sin(me.yaw) * cp, dy: Math.sin(me.pitch), dz: -Math.cos(me.yaw) * cp });
     shotSound(w.id, me.su ? 0.12 : 0.45);
+    ejectShell(w.id, camera.position, me.yaw, true);
     me.pitch = clamp(me.pitch + w.recoil * (me.ads ? 0.5 : 1), -1.5, 1.5);
     me.yaw += (Math.random() - 0.5) * w.recoil * 0.6;
     me.kick = Math.min(0.12, me.kick + (w.recoil > 0.05 ? 0.1 : 0.04));
@@ -2397,7 +2743,7 @@
       var stride = me.sprint ? 2.6 : 2.0;
       if (me.stepAcc > stride) {
         me.stepAcc = 0;
-        stepSound(me.crouch ? 0.03 : me.sprint ? 0.16 : 0.1);
+        stepSurf(me.crouch ? 0.03 : me.sprint ? 0.16 : 0.1, surfaceAt(me.x, me.z));
       }
     }
   }
@@ -2419,7 +2765,7 @@
     if (joined) {
       if (me.alive) {
         guard('move', function () { if (car.id) driveCar(dt); else move(dt); });
-        if (me.reloading && now >= me.reloadEnd) { me.reloading = false; me.ammo[me.wi] = W[ORDER[me.wi]].mag; }
+        if (me.reloading && now >= me.reloadEnd) { me.reloading = false; me.ammo[me.wi] = magOf(ORDER[me.wi]); }
         if (me.fireHeld) guard('fire', function () { tryFire(now); });
       }
       var w = W[ORDER[me.wi]];
@@ -2477,6 +2823,9 @@
       guard('engine', engineUpdate);
       guard('fx2', function () { updateEffects2(now); });
       guard('hud', updateHUD);
+      guard('amb', function () { ambientUpdate(now); });
+      guard('flash', updateFlashlight);
+      guard('rev', function () { updateRevive(now); });
     } else {
       // lobbi arxa planı: arenanın üstündə dönən kamera
       var a = now * 0.00007;
@@ -2565,7 +2914,9 @@
     }
     btn('tf', function () { me.fireHeld = true; me.fireFresh = true; }, function () { me.fireHeld = false; });
     btn('tj', function () { tc.jump = true; });
-    btn('te', function () { interact(); });
+    btn('te', function () { if (nearGrave && me.alive) reviveHold = true; else interact(); }, function () { reviveHold = false; });
+    btn('tm', function () { toggleShop(); });
+    btn('tl', function () { toggleFlash(); });
     btn('tq', function () { dropWeapon(); });
     btn('tg', function () { throwNade('frag'); });
     btn('th', function () { throwNade('smoke'); });
@@ -2594,8 +2945,8 @@
   initTouch();
 
   /* ======================= Ayarlar və düymə düzənləyicisi ======================= */
-  var CTL_IDS = ['js', 'tf', 'tj', 'ta', 'tr', 'tcr', 'ts', 'tb', 'tg', 'th', 'te', 'tq'];
-  var CTL_NAMES = { js: 'Joystik', tf: 'Atəş', tj: 'Tullan', ta: 'Nişan', tr: 'Doldur', tcr: 'Əyil', ts: 'Qaç', tb: 'Cədvəl', tg: 'Qumbara', th: 'Tüstü', te: 'Maşın', tq: 'Silah at' };
+  var CTL_IDS = ['js', 'tf', 'tj', 'ta', 'tr', 'tcr', 'ts', 'tb', 'tg', 'th', 'te', 'tq', 'tm', 'tl'];
+  var CTL_NAMES = { js: 'Joystik', tf: 'Atəş', tj: 'Tullan', ta: 'Nişan', tr: 'Doldur', tcr: 'Əyil', ts: 'Qaç', tb: 'Cədvəl', tg: 'Qumbara', th: 'Tüstü', te: 'Maşın', tq: 'Silah at', tm: 'Mağaza', tl: 'Fənər' };
   var layout = {};
   try {
     var lraw = JSON.parse(store.get('arena-layout', '{}'));

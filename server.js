@@ -23,6 +23,14 @@ const RESPAWN_MS = 3000;
 const END_MS = 8000;
 const MODES = ['ffa', 'tdm', 'coop', 'zombie'];
 const ZOMBIE_WAVES = 10, ZOMBIE_CAP = 22;
+const ZPTS = [10, 12, 40, 15, 300];
+const REVIVE_SECS = 3, REVIVE_RANGE = 2.6;
+// mağaza: perk (pilləli) və dərhal alınan əşyalar
+const SHOP = {
+  dmg: { price: [250, 400, 600] }, mag: { price: [200, 350] }, reload: { price: [150, 250] }, regen: { price: [200] },
+  grenade: { price: 60, ty: 'grenade' }, medkit: { price: 120, ty: 'medkit' }, helmet2: { price: 250, ty: 'helmet2' }, armor2: { price: 300, ty: 'armor2' },
+  helmet3: { price: 500, ty: 'helmet3' }, armor3: { price: 600, ty: 'armor3' }
+};
 // zombi növləri: hp, sürət, zədə, vuruş aralığı (san), məsafə, hədəf radiusu/hündürlüyü
 const ZTYPES = [
   { n: 'normal', hp: 60, hpw: 7, sp: 2.5, dmg: 12, cd: 900, reach: 1.5, hr: 0.45, hh: 1.8 },
@@ -198,6 +206,7 @@ class Room {
     if (mode === 'zombie') this.map = S.MAPS.town;
     this.zq = [];
     this.nextZ = 0;
+    this.graves = new Map();
     this.loot = [];
     this.nextLoot = 1;
     this.nades = [];
@@ -239,7 +248,8 @@ class Room {
       x: 0, y: 0, z: 0, yaw: 0, pitch: 0, hp: 100, alive: false,
       kills: 0, deaths: 0, wi: 0, seq: 0, lastFire: {}, lastState: Date.now(),
       lastHurt: 0, respawnAt: 0, crouch: false, helmet: 0, armor: 0, hl: 0, al: 0, gr: 0, sm: 0, sc: false, su: false, lastThrow: 0,
-      own: allWeapons(), loadout: null, needsPick: false, ready: false, pickDeadline: 0, car: 0
+      own: allWeapons(), loadout: null, needsPick: false, ready: false, pickDeadline: 0, car: 0,
+      pts: 0, wk: 0, perks: { dmg: 0, mag: 0, reload: 0, regen: 0 }, regenAt: 0
     };
     if (this.mode === 'tdm') {
       let red = 0, blue = 0;
@@ -259,6 +269,7 @@ class Room {
 
   remove(p) {
     this.freeCar(p);
+    this.clearGrave(p.id);
     this.players.delete(p.id);
     if (this.players.size === 0) {
       clearInterval(this.timer);
@@ -293,9 +304,10 @@ class Room {
     return scored[(Math.random() * 3) | 0].sp;
   }
 
-  spawn(p) {
-    const sp = this.pickSpawn();
+  spawn(p, at) {
+    const sp = at || this.pickSpawn();
     p.x = sp[0]; p.z = sp[1]; p.y = 0;
+    this.clearGrave(p.id);
     p.hp = 100; p.alive = true; p.respawnAt = 0; p.needsPick = false; p.pickFromDeath = false; p.car = 0;
     if (this.map.loot) {
       p.hl = 0; p.al = 0; p.helmet = 0; p.armor = 0; p.own = noWeapons(); p.gr = 0; p.sm = 0; p.sc = false; p.su = false;
@@ -322,7 +334,8 @@ class Room {
     this.wave = 0;
     this.waveAt = 0;
     this.resetLoot();
-    for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; this.spawn(p); }
+    for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.pts = 0; p.wk = 0; p.perks = { dmg: 0, mag: 0, reload: 0, regen: 0 }; this.spawn(p); }
+    this.graves.clear();
     this.nades = [];
     this.broadcast({ t: 'reset' });
     this.sendRoster();
@@ -641,6 +654,7 @@ class Room {
         const half = w.range * 0.5;
         const fall = bestT <= half ? 1 : Math.max(0.6, 1 - 0.4 * ((bestT - half) / half));
         let dmg = w.dmg * fall * (head ? 2 : 1);
+        if (this.mode === 'zombie' && best.bot && p.perks) dmg *= 1 + 0.15 * p.perks.dmg;
         const h = hits.get(best) || { dmg: 0, head: false, helm: false };
         if (head && !best.bot && best.helmet > 0 && best.hl > 0) {
           // kask zədənin bir hissəsini udur, dayanıqlığı bitənə qədər
@@ -686,6 +700,7 @@ class Room {
     if (!victim.bot) this.dropLoot(victim);
     victim.deaths++;
     if (attacker !== victim) attacker.kills++;
+    if (this.mode === 'zombie' && victim.bot && !attacker.bot) { attacker.wk++; this.addPts(attacker, (ZPTS[victim.zt] || 10) + (head ? 5 : 0)); }
     if (this.mode === 'tdm' && attacker.team in this.score) this.score[attacker.team]++;
     this.broadcast({ t: 'kill', k: attacker.id, v: victim.id, w: wid, head: !!head });
     if (victim.bot) {
@@ -693,6 +708,7 @@ class Room {
       if (this.mode === 'zombie') this.zombieDrop(victim);
     } else {
       victim.respawnAt = (this.mode === 'coop' || this.mode === 'zombie') ? 0 : Date.now() + RESPAWN_MS;
+      if (this.mode === 'zombie') { this.graves.set(victim.id, { x: victim.x, z: victim.z, prog: 0, last: 0 }); this.broadcast({ t: 'grave', id: victim.id, a: 1, x: r1(victim.x), z: r1(victim.z), name: victim.name }); }
       if (!this.map.loot) { victim.needsPick = true; victim.pickFromDeath = true; victim.ready = false; victim.pickDeadline = Date.now() + RESPAWN_MS + PICK_WAIT_MS; }
       this.freeCar(victim);
     }
@@ -810,6 +826,54 @@ class Room {
     }
   }
 
+  addPts(p, n) {
+    p.pts = (p.pts || 0) + n;
+    if (p.conn) p.conn.send({ t: 'pts', v: p.pts, perks: p.perks });
+  }
+
+  clearGrave(id) {
+    if (this.graves && this.graves.delete(id)) this.broadcast({ t: 'grave', id, a: 0 });
+  }
+
+  buy(p, k) {
+    if (this.mode !== 'zombie' || !p.alive) return;
+    const it = SHOP[k];
+    if (!it) return;
+    let price;
+    if (it.ty) {
+      price = it.price;
+      if ((p.pts || 0) < price) return;
+      if (!this.tryPick(p, { ty: it.ty })) { p.conn.send({ t: 'msg', text: 'Bu əşya hazırda lazım deyil' }); return; }
+    } else {
+      const lv = p.perks[k] | 0;
+      if (lv >= it.price.length) return;
+      price = it.price[lv];
+      if ((p.pts || 0) < price) return;
+      p.perks[k] = lv + 1;
+    }
+    this.addPts(p, -price);
+    p.conn.send(Object.assign({ t: 'inv' }, invOf(p)));
+  }
+
+  revive(p, id) {
+    if (this.mode !== 'zombie' || !p.alive) return;
+    const g = this.graves.get(id | 0);
+    if (!g) return;
+    const now = Date.now();
+    if (Math.hypot(p.x - g.x, p.z - g.z) > REVIVE_RANGE) return;
+    const dt = g.last ? Math.min(0.4, (now - g.last) / 1000) : 0.2;
+    g.last = now;
+    g.prog += dt;
+    const v = this.players.get(id | 0);
+    if (g.prog >= REVIVE_SECS && v) {
+      this.spawn(v, [g.x, g.z]);
+      v.hp = 50;
+      v.conn.send({ t: 'hurt', hp: 50, hm: 0, am: 0, ax: g.x, az: g.z });
+      this.broadcast({ t: 'msg', text: p.name + ' dostunu qaldırdı: ' + v.name });
+      this.addPts(p, 25);
+    } else p.conn.send({ t: 'rev', p: Math.min(1, g.prog / REVIVE_SECS) });
+  }
+
   /* ---- zombilər (zombi rejimi) ---- */
   zombieComp(n) {
     const total = 6 + 3 * n;
@@ -832,6 +896,11 @@ class Room {
     if (this.mode !== 'zombie') return;
     if (this.bots.length === 0 && this.zq.length === 0 && !this.waveAt) {
       if (this.wave >= ZOMBIE_WAVES) { this.end('QALİB! Siz 10 mərhələni keçdiniz və şəhəri xilas etdiniz!'); return; }
+      if (this.wave > 0) {
+        for (const p of this.players.values()) if (p.alive) this.addPts(p, 50);
+        const rows = [...this.players.values()].sort((a, b) => b.wk - a.wk).map((p) => [p.name, p.wk, p.pts | 0]);
+        this.broadcast({ t: 'wavesum', n: this.wave, rows });
+      }
       this.waveAt = now + (this.wave === 0 ? 20000 : 18000);
       const secs = Math.round((this.waveAt - now) / 1000);
       this.broadcast({ t: 'msg', text: 'Mərhələ ' + (this.wave + 1) + ' / ' + ZOMBIE_WAVES + ' ' + secs + ' saniyəyə başlayır. Silah axtarın!' });
@@ -839,6 +908,7 @@ class Room {
     if (this.waveAt && now >= this.waveAt) {
       this.waveAt = 0;
       this.wave++;
+      for (const p of this.players.values()) p.wk = 0;
       for (const p of this.players.values()) {
         if (!p.alive) this.spawn(p);
         else { p.hp = 100; p.gr = Math.min(S.MAX_GRENADES, p.gr + 1); p.conn.send(Object.assign({ t: 'inv' }, invOf(p))); }
@@ -847,6 +917,9 @@ class Room {
       this.zq = this.zombieComp(this.wave);
       this.nextZ = now + 1500;
       this.broadcast({ t: 'wave', n: this.wave, bots: this.zq.length, z: 1, max: ZOMBIE_WAVES, boss: this.zq.includes(4) });
+    }
+    for (const p of this.players.values()) {
+      if (p.alive && p.perks.regen && p.hp < 100 && now - p.lastHurt > 5000 && now >= p.regenAt) { p.regenAt = now + 1000; p.hp = Math.min(100, p.hp + 2); p.conn.send({ t: 'hurt', hp: Math.round(p.hp), hm: Math.round(p.helmet), am: Math.round(p.armor), ax: p.x, az: p.z, quiet: 1 }); }
     }
     if (this.zq.length && now >= this.nextZ && this.bots.length < ZOMBIE_CAP) {
       this.spawnZombie(this.zq.shift());
@@ -1047,6 +1120,10 @@ function onMessage(conn, raw) {
     const L = cleanLoadout(m);
     if (L) p.loadout = L;
     p.ready = true;
+  } else if (m.t === 'buy') {
+    room.buy(p, String(m.k));
+  } else if (m.t === 'revive') {
+    room.revive(p, m.id);
   } else if (m.t === 'drop') {
     room.dropWeapon(p);
   } else if (m.t === 'enter') {

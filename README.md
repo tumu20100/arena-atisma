@@ -39,7 +39,7 @@ cloudflared tunnel --url http://localhost:3000
 |---|---|
 | Hamı hamıya qarşı | Hər kəs tək oynayır. 20 öldürməyə ilk çatan qalibdir. |
 | Komanda döyüşü | Qırmızı və Mavi komandalar avtomatik bərabər bölünür. Öz komandana atəş zədə vurmur. 30 xala ilk çatan qalibdir. |
-| Zombi salqını | Tək və ya dostlarla oynayırsan. Qaranlıq şəhərdə (160×160 m, 26 ev) 10 mərhələ zombidən sağ çıxmalısan. Pistoletlə başlayırsan, evlərdə silah, kask, bədənlik, dərman tap. Mərhələ bitəndə 18 saniyə fasilə olur, canın bərpa olunur, ölənlər canlanır, yerdəki əşyalar yenilənir. Zombi növləri: adi, qaçan (3-cü mərhələdən), tüpürən (4-dən), tank (6-dan). 5-ci və 10-cu mərhələdə BOSS var. 10-u keçsən qalibsən. Hamı ölsə oyun 1-ci mərhələdən yenidən başlayır. |
+| Zombi salqını | Tək və ya dostlarla oynayırsan. Qaranlıq şəhərdə (160×160 m, 26 ev) 10 mərhələ zombidən sağ çıxmalısan. Pistoletlə başlayırsan, evlərdə silah, kask, bədənlik, dərman tap. Mərhələ bitəndə 18 saniyə fasilə olur, canın bərpa olunur, ölənlər canlanır, yerdəki əşyalar yenilənir. Zombi növləri: adi, qaçan (3-cü mərhələdən), tüpürən (4-dən), tank (6-dan). 5-ci və 10-cu mərhələdə BOSS var. 10-u keçsən qalibsən. Hamı ölsə oyun 1-ci mərhələdən yenidən başlayır. Əlavə imkanlar: **fənər** (L), **xal mağazası** (B): zombi öldürüb, mərhələ bitirib, dostu qaldırıb xal qazanırsan, xalla zədə/məqazin/doldurma/regenerasiya təkmilləşdirmələri, qumbara, tibbi çanta, kask və bədənlik alırsan. Ölən dostu **E basılı saxlayıb** 3 saniyəyə qaldıra bilərsən (qırmızı işıq sütunu məzarı göstərir). Hər mərhələdən sonra nəticə cədvəli çıxır. |
 | Birgə | Hamınız birlikdə botlara qarşısınız. Dalğalar getdikcə güclənir. Ölən oyunçu növbəti dalğada canlanır. Hamı eyni anda ölsə oyun bitir. |
 
 Raund bitəndən 8 saniyə sonra yeni oyun avtomatik başlayır.
@@ -73,6 +73,8 @@ Lobbidə otaq yaradanda xəritə seçilir (qoşulanlar otağın xəritəsini gö
 | Tab (basılı saxla) | xal cədvəli |
 | Enter | söhbət |
 | E | maşına min / maşından düş |
+| B | mağaza (zombi rejimi) |
+| L | fənər (zombi rejimi) |
 | Q | silahı yerə at (açıq dünya, 3 slot) |
 | F | tam ekran (ekrandakı ⛶ düyməsi də var) |
 | Esc | fasilə (buradan Ayarlara girmək olar) |
