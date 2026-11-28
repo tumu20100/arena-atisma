@@ -3095,6 +3095,7 @@
   /* ---- giroskop ---- */
   var gyro = { on: false, last: 0, events: 0, started: 0 };
   function gyroSupported() { return typeof DeviceMotionEvent !== 'undefined'; }
+  var IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   function onMotion(e) {
     gyro.events++;
     if (!settings.gyro || !joined || !me.alive || editMode || car.id || !IS_TOUCH) { gyro.last = 0; return; }
@@ -3105,7 +3106,28 @@
     var ang = (screen.orientation && screen.orientation.angle != null) ? screen.orientation.angle : (window.orientation || 0);
     ang = ((ang % 360) + 360) % 360;
     var b = r.beta || 0, g = r.gamma || 0, yr, pr;
-    if (ang === 90) { yr = b; pr = -g; } else if (ang === 270) { yr = -b; pr = g; } else if (ang === 180) { yr = -g; pr = -b; } else { yr = g; pr = b; }
+    // Cihazın necə tutulmasından asılı olmayaraq: ağırlıq istiqaməti ilə "yuxarı" oxunu tapırıq.
+    // yr = dünya şaquli oxu ətrafında fırlanma (sağ-sol), pr = baxış istiqamətinin sağ oxu ətrafında (yuxarı-aşağı).
+    var ag = e.accelerationIncludingGravity, usedG = false;
+    if (ag && ag.x != null && ag.y != null && ag.z != null) {
+      var sgn = IS_IOS ? -1 : 1;
+      var gx = ag.x * sgn, gy = ag.y * sgn, gz = ag.z * sgn, gl = Math.hypot(gx, gy, gz);
+      if (gl > 3) {
+        gx /= gl; gy /= gl; gz /= gl;
+        gyro.ux = gyro.ux == null ? gx : gyro.ux * 0.85 + gx * 0.15;
+        gyro.uy = gyro.uy == null ? gy : gyro.uy * 0.85 + gy * 0.15;
+        gyro.uz = gyro.uz == null ? gz : gyro.uz * 0.85 + gz * 0.15;
+        var ul = Math.hypot(gyro.ux, gyro.uy, gyro.uz) || 1, ux = gyro.ux / ul, uy = gyro.uy / ul, uz = gyro.uz / ul;
+        var rl = Math.hypot(uy, ux);
+        if (rl > 0.35) {
+          var al = r.alpha || 0;
+          yr = b * ux + g * uy + al * uz;
+          pr = (b * uy - g * ux) / rl;
+          usedG = true;
+        }
+      }
+    }
+    if (!usedG) { if (ang === 90) { yr = b; pr = -g; } else if (ang === 270) { yr = -b; pr = g; } else if (ang === 180) { yr = -g; pr = -b; } else { yr = g; pr = b; } }
     if (Math.abs(yr) < 0.35) yr = 0; if (Math.abs(pr) < 0.35) pr = 0;
     if (Math.abs(yr) > 1500 || Math.abs(pr) > 1500) return;
     var k = Math.PI / 180 * dt * settings.gsens * 1.6 * lookScale();

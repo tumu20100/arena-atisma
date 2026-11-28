@@ -175,3 +175,6 @@ Ayarlar pəncərəsində (⚙): baxış həssaslığı, nişan (ADS) həssaslı�
 - Açıq dünya və zombi rejimində sol yuxarıda mini xəritə (radar) var: sən mərkəzdəsən, sarı ox baxış istiqamətidir, maşınlar mavi, zombilər yaşıl, boss qırmızıdır.
 - **M** düyməsi və ya mini xəritəyə toxunmaq/klikləmək böyük xəritəni açıb bağlayır.
 - Fasilə və Ayarlar pəncərəsində **Seçim ekranına qayıt** düyməsi var (telefonda dişli ⚙ → Ayarlar).
+
+## Giroskop (yenilənib)
+Giroskop artıq ekranın fırlanma bucağına yox, telefonun ağırlıq istiqamətinə görə hesablanır: telefonu sola çevirsən sola, sağa çevirsən sağa, yuxarı qaldırsan yuxarı, aşağı endirsən aşağı baxır. Üfüqi tutuşun hər iki tərəfində işləyir. Yenə tərsdirsə, Ayarlarda "sağ-sol tərsinə" / "yuxarı-aşağı tərsinə" qutularından birini işarələ.
