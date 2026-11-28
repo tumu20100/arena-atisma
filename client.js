@@ -323,7 +323,7 @@
   })();
 
   /* ======================= Dünya (xəritəyə görə qurulur) ======================= */
-  var world = null, curMapId = '';
+  var world = null, curMapId = '', curMap = null;
   var FOG = { arena: [55, 200], island: [70, 300], town: [14, 85] };
   var SUN_COL = 0xfff0d6;
   function setAtmos(id) {
@@ -604,6 +604,7 @@
       world.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
     }
     var map = S.setMap(id);
+    curMap = map;
     curMapId = id;
     world = new THREE.Group();
     scene.add(world);
@@ -2677,6 +2678,7 @@
     else if (e.code === 'KeyE') { if (nearGrave && me.alive) reviveHold = true; else interact(); }
     else if (e.code === 'KeyB' && mode === 'zombie') toggleShop();
     else if (e.code === 'KeyL') toggleFlash();
+    else if (e.code === 'KeyM' && (mode === 'zombie' || document.body.classList.contains('lootmap'))) toggleBigMap();
     else if (e.code === 'KeyQ') dropWeapon();
     else if (e.code === 'KeyG') throwNade('frag');
     else if (e.code === 'KeyH') throwNade('smoke');
@@ -3174,6 +3176,66 @@
   $('s-sens').addEventListener('input', function () { setSens(parseFloat($('s-sens').value) || 1); });
   $('s-test').addEventListener('click', function () { audio(); applyAudio(); shotSound('rifle', 0.45); setTimeout(function () { tone(1200, 0.05, 0.18, 'square'); }, 250); });
   $('s-edit').addEventListener('click', function () { if (!joined) return; closeSettings(); setEdit(true); });
+
+  /* ======================= Xəritə (mini + böyük) ======================= */
+  var miniEl = $('mini'), miniG = miniEl.getContext('2d'), miniBase = null, miniBaseId = '', bigMap = false;
+  function miniBuild(map) {
+    var N = 640, K = N / (map.half * 2), cv = document.createElement('canvas');
+    cv.width = cv.height = N;
+    var g = cv.getContext('2d');
+    g.fillStyle = curMapId === 'island' ? '#6b8a4a' : curMapId === 'town' ? '#4a5148' : '#3d4a44';
+    g.fillRect(0, 0, N, N);
+    map.boxes.forEach(function (b) {
+      g.fillStyle = b.wall ? '#c9c2b0' : b.h > 3.5 ? '#8a7d6a' : '#a89a80';
+      g.fillRect((b.cx - b.w / 2 + map.half) * K, (b.cz - b.d / 2 + map.half) * K, Math.max(1.5, b.w * K), Math.max(1.5, b.d * K));
+    });
+    miniBase = cv; miniBaseId = curMapId;
+  }
+  function miniDraw() {
+    var map = curMap;
+    if (!joined || !map || !(map.loot || mode === 'zombie')) return;
+    if (miniBaseId !== curMapId || !miniBase) miniBuild(map);
+    var W2 = miniEl.width, g = miniG, half = map.half;
+    g.clearRect(0, 0, W2, W2);
+    g.save();
+    if (!bigMap) {
+      // kiçik radar: oyunçu mərkəzdə, baxış istiqaməti yuxarı
+      var R = 60, sc = W2 / (R * 2);
+      g.beginPath(); g.arc(W2 / 2, W2 / 2, W2 / 2, 0, Math.PI * 2); g.clip();
+      g.translate(W2 / 2, W2 / 2); g.rotate(me.yaw); g.scale(sc, sc); g.translate(-me.x, -me.z);
+    } else {
+      var s2 = W2 / (half * 2);
+      g.scale(s2, s2); g.translate(half, half);
+    }
+    var pxu = bigMap ? (half * 2) / W2 : 1 / (W2 / 120);
+    g.drawImage(miniBase, -half, -half, half * 2, half * 2);
+    var dot = function (x, z, col, r) { g.fillStyle = col; g.beginPath(); g.arc(x, z, r * pxu, 0, 7); g.fill(); };
+    cars.forEach(function (o) { if (o.m) dot(o.m.position.x, o.m.position.z, '#7ec8ff', 4); });
+    remotes.forEach(function (r) {
+      if (!r.alive || !r.group) return;
+      var z = r.zt != null;
+      if (!z && mode !== 'coop' && mode !== 'zombie' && !bigMap) return;
+      dot(r.group.position.x, r.group.position.z, z ? (r.zt === 4 ? '#ff2a2a' : '#8dff6b') : '#4ea3ff', z ? (r.zt === 4 ? 6 : 3.2) : 4);
+    });
+    g.restore();
+    // oyunçu oxu
+    g.save();
+    if (bigMap) { var s3 = W2 / (half * 2); g.translate((me.x + half) * s3, (me.z + half) * s3); g.rotate(-me.yaw + Math.PI); }
+    else g.translate(W2 / 2, W2 / 2);
+    g.fillStyle = '#ffd23f'; g.strokeStyle = '#000'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(0, -11); g.lineTo(8, 9); g.lineTo(0, 5); g.lineTo(-8, 9); g.closePath(); g.fill(); g.stroke();
+    g.restore();
+  }
+  var miniT = 0;
+  setInterval(function () { guard('mini', miniDraw); }, 100);
+  function toggleBigMap() {
+    bigMap = !bigMap;
+    document.body.classList.toggle('bigmap', bigMap);
+  }
+  miniEl.addEventListener('click', function (e) { e.stopPropagation(); toggleBigMap(); });
+  miniEl.addEventListener('touchstart', function (e) { e.preventDefault(); e.stopPropagation(); toggleBigMap(); }, { passive: false });
+  function toMenu() { try { document.exitPointerLock(); } catch (e) {} try { if (document.exitFullscreen && document.fullscreenElement) document.exitFullscreen(); } catch (e) {} if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} } location.reload(); }
+  ['pause-menu', 's-menu'].forEach(function (id) { $(id).addEventListener('click', function (e) { e.stopPropagation(); toMenu(); }); });
   $('s-close').addEventListener('click', closeSettings);
   $('open-settings').addEventListener('click', openSettings);
   $('pause-settings').addEventListener('click', function (e) { e.stopPropagation(); openSettings(); });

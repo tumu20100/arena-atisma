@@ -170,3 +170,8 @@ Ayarlar pəncərəsində (⚙): baxış həssaslığı, nişan (ADS) həssaslı�
 - İlk atəş, dayanmış və ya nişan (sağ düymə) alınmış vəziyyətdə güllə düz nişan nöqtəsinə dəyir.
 - Sapma yalnız ardıcıl atəşdə, qaçarkən və havada artır; əyilmək və nişan almaq azaldır.
 - Server hədəfi sənin gördüyün yerə qaytarır (gecikmə kompensasiyası), buna görə hərəkət edən düşmənə də nişan aldığın yerə dəyir.
+
+## Xəritə və menyu
+- Açıq dünya və zombi rejimində sol yuxarıda mini xəritə (radar) var: sən mərkəzdəsən, sarı ox baxış istiqamətidir, maşınlar mavi, zombilər yaşıl, boss qırmızıdır.
+- **M** düyməsi və ya mini xəritəyə toxunmaq/klikləmək böyük xəritəni açıb bağlayır.
+- Fasilə və Ayarlar pəncərəsində **Seçim ekranına qayıt** düyməsi var (telefonda dişli ⚙ → Ayarlar).
