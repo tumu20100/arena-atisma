@@ -387,7 +387,7 @@
   var api = {
     EYE: EYE, HEIGHT: HEIGHT, RADIUS: RADIUS, STEP: STEP,
     CROUCH_EYE: CROUCH_EYE, CROUCH_HEIGHT: CROUCH_HEIGHT, HELMETS: HELMETS, ARMORS: ARMORS, MAX_GRENADES: MAX_GRENADES, MAX_SMOKES: MAX_SMOKES,
-    VERSION: 7, MAX_SLOTS: MAX_SLOTS, WEAPONS: WEAPONS, WEAPON_ORDER: WEAPON_ORDER, MAPS: MAPS, LOOT_TYPES: LOOT_TYPES, rollLoot: rollLoot, rng: rng,
+    VERSION: 8, MAX_SLOTS: MAX_SLOTS, WEAPONS: WEAPONS, WEAPON_ORDER: WEAPON_ORDER, MAPS: MAPS, LOOT_TYPES: LOOT_TYPES, rollLoot: rollLoot, rng: rng,
     resolve: resolve, groundAt: groundAt, rayBox: rayBox, rayCyl: rayCyl, castWorld: castWorld, clamp: clamp,
     setMap: function (id) {
       cur = MAPS[id] || ARENA;

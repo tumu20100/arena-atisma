@@ -631,11 +631,39 @@ class Room {
     const ul = Math.hypot(ux, uy, uz); ux /= ul; uy /= ul; uz /= ul;
     const vx = dy * uz - dz * uy, vy = dz * ux - dx * uz, vz = dx * uy - dy * ux;
 
+    // dəqiqlik: ilk atəş, dayanmış və ya nişan alınmış vəziyyətdə dəqiq nöqtəyə dəyir.
+    // Sapma yalnız ardıcıl atəşdə (bloom), hərəkətdə, havada artır.
+    const dtb = (now - (p.bloomT || now)) / 1000;
+    let bloom = Math.max(0, (p.bloom || 0) - dtb * 1.8);
+    let stance = 1;
+    if (m.ads === 1 || m.ads === true) stance *= 0.4;
+    if (p.crouch) stance *= 0.7;
+    stance *= 1 + Math.min(1, (p.spd || 0) / 6) * 1.2;
+    if (p.air) stance *= 2.5;
+    if ((w.id === 'sniper' || w.id === 'awm') && !(m.ads === 1 || m.ads === true)) stance *= 6;
+    const pelletSpread = w.pellets > 1;
+    const effSpread = pelletSpread ? w.spread : w.spread * 0.5 * stance * bloom;
+    p.bloom = Math.min(1, bloom + 0.16 + w.recoil * 2);
+    p.bloomT = now;
+    const lag = Math.min(250, Math.max(0, Number(m.lag) || 0));
+    const tt = now - lag;
     const targets = this.entities().filter((e) => this.isEnemy(p, e));
+    // geridə qalma kompensasiyası: hədəfləri oyunçunun gördüyü yerə qaytar
+    const saved = [];
+    if (lag > 0) for (const e of targets) {
+      const h = e.hist;
+      if (!h || h.length < 2) continue;
+      let k = h.length - 1;
+      while (k > 0 && h[k][0] > tt) k--;
+      const A = h[k], B = h[Math.min(k + 1, h.length - 1)];
+      const f = B[0] > A[0] ? S.clamp((tt - A[0]) / (B[0] - A[0]), 0, 1) : 0;
+      saved.push([e, e.x, e.y, e.z]);
+      e.x = A[1] + (B[1] - A[1]) * f; e.y = A[2] + (B[2] - A[2]) * f; e.z = A[3] + (B[3] - A[3]) * f;
+    }
     const hits = new Map();
     const ends = [];
     for (let i = 0; i < w.pellets; i++) {
-      const rr = w.spread * Math.sqrt(Math.random());
+      const rr = effSpread * Math.sqrt(Math.random());
       const aa = Math.random() * Math.PI * 2;
       const a = Math.cos(aa) * rr, b = Math.sin(aa) * rr;
       let rx = dx + ux * a + vx * b, ry = dy + uy * a + vy * b, rz = dz + uz * a + vz * b;
@@ -674,6 +702,7 @@ class Room {
       }
       ends.push([r1(ox + rx * bestT), r1(oy + ry * bestT), r1(oz + rz * bestT)]);
     }
+    for (const [e, x, y, z] of saved) { e.x = x; e.y = y; e.z = z; }
     const shotMsg = { t: 'shot', id: p.id, w: p.wi, o: [r2(ox), r2(oy), r2(oz)], e: ends };
     if (p.su) {
       // susdurucu: atəşi yalnız yaxındakılar görür/eşidir
@@ -1031,6 +1060,11 @@ class Room {
     if (this.state === 'ended') {
       if (now >= this.endAt) this.reset();
     } else {
+      for (const e of this.entities()) {
+        const h = e.hist || (e.hist = []);
+        h.push([now, e.x, e.y, e.z]);
+        while (h.length && now - h[0][0] > 1000) h.shift();
+      }
       this.coopLogic(now);
       this.updateBots(now);
       this.zombieLogic(now);
@@ -1105,6 +1139,8 @@ function onMessage(conn, raw) {
     if (!isFinite(x) || !isFinite(y) || !isFinite(z)) return;
     const maxd = 8.5 * dt * 1.3 + 0.5;
     const d = Math.hypot(x - p.x, z - p.z);
+    p.spd = (p.spd || 0) * 0.6 + (d / dt) * 0.4;
+    p.air = Math.abs(y - p.y) / dt > 1.5;
     if (d > maxd) { x = p.x + (x - p.x) / d * maxd; z = p.z + (z - p.z) / d * maxd; }
     const half = room.map.half;
     p.x = S.clamp(x, -half + 0.4, half - 0.4);

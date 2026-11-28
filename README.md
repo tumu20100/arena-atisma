@@ -76,7 +76,7 @@ Lobbidə otaq yaradanda xəritə seçilir (qoşulanlar otağın xəritəsini gö
 | B | mağaza (zombi rejimi) |
 | L | fənər (zombi rejimi) |
 | Q | silahı yerə at (açıq dünya, 3 slot) |
-| F | tam ekran (ekrandakı ⛶ düyməsi də var) |
+| F | əlindəki bomba/tüstüdən təsadüfi birini at (telefonda FIRLAT düyməsi). Tam ekran üçün ekrandakı ⛶ düyməsi və ya brauzerin F11-i |
 | Esc | fasilə (buradan Ayarlara girmək olar) |
 
 > Oyun açılmayanda ekranın altında qırmızı xəta yazısı çıxır. Server və oyun faylları fərqli versiyadadırsa, oyuna girəndə "FAYL UYĞUNSUZLUĞU" xəbərdarlığı görünür: bütün 5 faylı birlikdə yeniləyin.
@@ -161,3 +161,12 @@ public/shared.js   server və brauzerin ortaq istifadə etdiyi xəritə, silahla
 - Gecikmə kompensasiyası yoxdur. İnternet üzərindən yüksək pinqlə (150 ms-dən çox) vurmaq çətinləşə bilər.
 - Ctrl+W brauzer qısayolu olduğu üçün tam ekran açıq olmalıdır (menyudakı qutu). Tam ekranı söndürsəniz, Ctrl+W oyunu yox, brauzer səhifəsini bağlaya bilər.
 - Fayllar GitHub-a `public` qovluğu olmadan, birbaşa kökə yüklənibsə də server işləyir.
+
+## Telefon ayarları
+
+Ayarlar pəncərəsində (⚙): baxış həssaslığı, nişan (ADS) həssaslığı, yuxarı-aşağı həssaslıq, sürətlənmə əyrisi, **giroskopla nişan almaq** (telefonu fiziki çevirərək; sağ-sol və yuxarı-aşağı tərsinə çevirmə seçimləri var, iPhone-da icazə soruşulur), düymələrin yerini və ölçüsünü dəyişmək.
+
+## Dəqiqlik (nişan)
+- İlk atəş, dayanmış və ya nişan (sağ düymə) alınmış vəziyyətdə güllə düz nişan nöqtəsinə dəyir.
+- Sapma yalnız ardıcıl atəşdə, qaçarkən və havada artır; əyilmək və nişan almaq azaldır.
+- Server hədəfi sənin gördüyün yerə qaytarır (gecikmə kompensasiyası), buna görə hərəkət edən düşmənə də nişan aldığın yerə dəyir.

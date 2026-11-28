@@ -78,7 +78,7 @@ body.scoped #scope { display: block; }
 #ammo.low { color: var(--red); }
 #inv { margin-top: 6px; text-align: right; font-size: 13px; letter-spacing: .06em; color: var(--dim); }
 #slots { display: flex; gap: 6px; justify-content: flex-end; margin-top: 8px; }
-#slots span.off { opacity: .3; } #slots span { padding: 3px 9px; font-size: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--dim); }
+#slots span.off { opacity: .3; } #slots span { min-width: 54px; text-align: center; padding: 3px 9px; font-size: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--dim); }
 #slots span.on { color: #111; background: var(--amber); border-color: var(--amber); }
 #msg { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); font-size: 34px; font-weight: 700; text-align: center; text-shadow: 0 2px 10px rgba(0,0,0,.8); letter-spacing: 0.04em; max-width: 80vw; }
 #msg small { display: block; font-size: 18px; color: var(--dim); font-weight: 600; }
@@ -192,7 +192,6 @@ body.touch .fsbtn { right: calc(max(14px, env(safe-area-inset-right, 0px)) + 78p
 .lo-bar { position: sticky; bottom: 0; margin: 0 -10px; padding: 8px 10px max(10px, env(safe-area-inset-bottom, 0px)); background: rgba(10,13,17,.96); border-top: 1px solid var(--line); z-index: 2; }
 @media (max-height: 520px) { .wgrid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; } .wc { padding: 6px; } .wc .st { height: 9px; } .wc .st em { font-size: 7px; line-height: 9px; } #loadout h2 { margin: 0 0 4px; } }
 #tg { right: max(14px, env(safe-area-inset-right, 0px)); }
-#th { right: calc(max(14px, env(safe-area-inset-right, 0px)) + 66px); }
 #tj { right: calc(max(30px, env(safe-area-inset-right, 0px)) + 112px); bottom: max(52px, env(safe-area-inset-bottom, 0px)); }
 #ta { right: calc(max(30px, env(safe-area-inset-right, 0px)) + 14px); bottom: calc(max(36px, env(safe-area-inset-bottom, 0px)) + 112px); }
 #tr { right: calc(max(30px, env(safe-area-inset-right, 0px)) + 90px); bottom: calc(max(36px, env(safe-area-inset-bottom, 0px)) + 96px); }
@@ -300,8 +299,7 @@ body.editing .sel { outline: 3px solid var(--amber) !important; background-color
     <div class="tb mini" id="tq" role="button">AT</div>
     <div class="tb mini" id="tm" role="button">MAĞAZA</div>
     <div class="tb mini" id="tl" role="button">FƏNƏR</div>
-    <div class="tb mini" id="tg" role="button">BOMBA</div>
-    <div class="tb mini" id="th" role="button">TÜSTÜ</div>
+    <div class="tb mini" id="tg" role="button">FIRLAT</div>
   </div>
 </div>
 <div id="rotate" class="screen"><div class="box" style="text-align:center"><h2 style="margin:0 0 6px;font-size:28px">Telefonu üfüqi çevirin</h2><p class="sub" style="margin:0">Oyun yalnız üfüqi vəziyyətdə rahat oynanır.</p></div></div>
@@ -328,7 +326,7 @@ body.editing .sel { outline: 3px solid var(--amber) !important; background-color
       <option value="island">Açıq dünya: evlərdə silah, kask, bədənlik tap</option>
     </select>
     <label for="sens">Siçan həssaslığı</label>
-    <input type="range" id="sens" min="0.3" max="2.5" step="0.05" value="1">
+    <input type="range" id="sens" min="0.2" max="3" step="0.05" value="1">
     <label class="chk fschk"><input type="checkbox" id="fs" checked><span>Tam ekran (Ctrl düymələrinin brauzer qısayolları ilə toqquşmaması üçün açıq saxlayın)</span></label>
     <p id="err" role="alert"></p>
     <button class="go" id="go" type="submit">Oyuna qoşul</button>
@@ -339,7 +337,7 @@ body.editing .sel { outline: 3px solid var(--amber) !important; background-color
       <span><b>Sol klik</b> at</span><span><b>Sağ klik</b> nişan al</span>
       <span><b>Boşluq</b> tullan</span><span><b>Ctrl</b> sürətli qaç</span>
       <span><b>Shift</b> əyil</span><span><b>1 - 0</b> silah</span>
-      <span><b>E</b> maşına min/düş</span><span><b>Q</b> silahı at (3 slot)</span><span><b>B</b> mağaza (zombi)</span><span><b>L</b> fənər</span><span><b>E basılı</b> dostu qaldır</span><span><b>F</b> tam ekran</span><span><b>R</b> doldur</span><span><b>G / H</b> qumbara / tüstü</span><span><b>Tab</b> xal cədvəli</span>
+      <span><b>E</b> maşına min/düş</span><span><b>1 2 3</b> silah slotu</span><span><b>Q</b> silahı at</span><span><b>B</b> mağaza (zombi)</span><span><b>L</b> fənər</span><span><b>E basılı</b> dostu qaldır</span><span><b>F</b> bomba/tüstü at (təsadüfi)</span><span><b>R</b> doldur</span><span><b>G / H</b> yalnız bomba / yalnız tüstü</span><span><b>Tab</b> xal cədvəli</span>
       <span><b>Enter</b> söhbət</span><span><b>Esc</b> fasilə</span>
     </div>
   </form>
@@ -389,10 +387,26 @@ body.editing .sel { outline: 3px solid var(--amber) !important; background-color
     <label class="chk"><input type="checkbox" id="s-hits"><span>Zərbə və xəbərdarlıq səsləri</span></label>
     <button class="alt" id="s-test" type="button">Səsi yoxla</button>
     <h3>İdarəetmə</h3>
-    <label for="s-sens">Siçan və toxunma həssaslığı</label>
-    <input type="range" id="s-sens" min="0.3" max="2.5" step="0.05">
+    <label for="s-sens">Ümumi həssaslıq (siçan və toxunma)</label>
+    <input type="range" id="s-sens" min="0.2" max="3" step="0.05">
+    <label for="s-asens">Nişan alanda (ADS / durbin) həssaslıq</label>
+    <input type="range" id="s-asens" min="0.3" max="1.6" step="0.05">
+    <label for="s-ysens">Yuxarı-aşağı həssaslıq (Y)</label>
+    <input type="range" id="s-ysens" min="0.4" max="1.6" step="0.05">
+    <label class="chk"><input type="checkbox" id="s-raw"><span>Xam siçan hərəkəti (Windows sürətləndirməsini keç, daha dəqiq)</span></label>
     <label class="chk"><input type="checkbox" id="s-autorun"><span>Avtomatik qaçış: 2 saniyə dayanmadan irəli getsəniz qaçış başlayır. Geri getmək, əyilmək və ya nişan almaq normal yerişə qaytarır.</span></label>
     <div id="s-touch">
+      <h3>Telefon baxışı</h3>
+      <label for="s-tsens">Toxunma həssaslığı (əlavə)</label>
+      <input type="range" id="s-tsens" min="0.3" max="2.5" step="0.05">
+      <label for="s-accel">Sürətlənmə (yavaş = dəqiq, sürətli sürüşmə = geniş dönüş)</label>
+      <input type="range" id="s-accel" min="0" max="1" step="0.05">
+      <label class="chk"><input type="checkbox" id="s-gyro"><span>Giroskopla nişan al (telefonu fiziki çevir)</span></label>
+      <p class="hint" id="s-gyro-hint"></p>
+      <label for="s-gsens">Giroskop həssaslığı</label>
+      <input type="range" id="s-gsens" min="0.3" max="3" step="0.05">
+      <label class="chk"><input type="checkbox" id="s-ginvx"><span>Giroskop: sağ-sol tərsinə</span></label>
+      <label class="chk"><input type="checkbox" id="s-ginvy"><span>Giroskop: yuxarı-aşağı tərsinə</span></label>
       <h3>Telefon düymələri</h3>
       <button class="alt" id="s-edit" type="button">Düymələrin yerini və ölçüsünü dəyiş</button>
       <p class="hint" id="s-edit-hint"></p>

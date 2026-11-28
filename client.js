@@ -7,7 +7,8 @@
     set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   };
   var clamp = S.clamp;
-  var settings = { sound: true, volume: 0.8, shots: true, steps: true, hits: true, autorun: true, sens: 1 };
+  var settings = { sound: true, volume: 0.8, shots: true, steps: true, hits: true, autorun: true, sens: 1,
+    asens: 1, ysens: 1, tsens: 1, accel: 0.35, raw: true, gyro: false, gsens: 1, ginvx: false, ginvy: false };
   (function loadSettings() {
     try {
       var raw = store.get('arena-settings', null);
@@ -22,6 +23,7 @@
   })();
   function saveSettings() { store.set('arena-settings', JSON.stringify(settings)); }
   var BASE_FOV = 75;
+  var pendX = 0, pendY = 0; // toxunma ilə baxış: yumşaldılmış növbə
   var IS_TOUCH = false;
   try { IS_TOUCH = (('ontouchstart' in window) || navigator.maxTouchPoints > 0) && !!window.matchMedia && window.matchMedia('(pointer: coarse)').matches; } catch (e) {}
   var MODE_NAMES = { ffa: 'Hamı hamıya qarşı', tdm: 'Komanda döyüşü', coop: 'Birgə: botlara qarşı', zombie: 'Zombi salqını' };
@@ -633,9 +635,26 @@
     eye: S.EYE, crouch: false, sprint: false, stepAcc: 0
   };
   var RIFLE = ORDER.indexOf('rifle');
+  // 3 slot: silah slotlara qeyd olunur, 1/2/3 düymələri slotu seçir
+  me.slots = [-1, -1, -1];
+  function syncSlots() {
+    var i;
+    for (i = 0; i < 3; i++) if (me.slots[i] >= 0 && !me.own[me.slots[i]]) me.slots[i] = -1;
+    for (i = 0; i < me.own.length; i++) {
+      if (me.own[i] && me.slots.indexOf(i) < 0) { var e = me.slots.indexOf(-1); if (e >= 0) me.slots[e] = i; }
+    }
+  }
+  function switchSlot(n) { var idx = me.slots[n]; if (idx >= 0) switchWeapon(idx); }
+  function cycleSlot(dir) {
+    var cur = me.slots.indexOf(me.wi);
+    for (var k = 1; k <= 3; k++) {
+      var n = ((cur < 0 ? 0 : cur) + dir * k + 9) % 3;
+      if (me.slots[n] >= 0 && me.slots[n] !== me.wi) { switchWeapon(me.slots[n]); return; }
+    }
+  }
   function anyOwn() { return me.own.some(function (v) { return v; }); }
   function applyInv(m) {
-    if (m.own) me.own = m.own;
+    if (m.own) { me.own = m.own; syncSlots(); }
     me.hl = m.hl | 0; me.helmet = m.hm || 0; me.al = m.al | 0; me.armor = m.am || 0;
     me.gr = m.gr | 0; me.sm = m.sm | 0; me.sc = !!m.sc; me.su = !!m.su;
     if (m.hp != null) me.hp = m.hp;
@@ -1638,12 +1657,8 @@
   function clearMsg() { clearTimeout(msgTimer); $('msg').textContent = ''; }
 
   var slotsEl = $('slots');
-  ORDER.forEach(function (id, i) {
-    var s = document.createElement('span');
-    s.textContent = String((i + 1) % 10);
-    s.title = W[id].name;
-    slotsEl.appendChild(s);
-  });
+  for (var si = 0; si < 3; si++) slotsEl.appendChild(document.createElement('span'));
+  var slotKey = ['', '', ''];
 
 
   /* ======================= Zombi rejimi: mağaza, fənər, dostu qaldırma ======================= */
@@ -1750,9 +1765,12 @@
     var ammo = me.ammo[me.wi];
     setHTML('ammo', !armed ? '<small>Evlərdən silah tap</small>' : me.reloading ? 'DOLDURULUR' : ammo + '<small> / ' + magOf(w.id) + '</small>');
     $('ammo').classList.toggle('low', armed && !me.reloading && ammo <= Math.ceil(magOf(w.id) * 0.25));
-    for (var i = 0; i < slotsEl.children.length; i++) {
-      slotsEl.children[i].classList.toggle('on', armed && i === me.wi);
-      slotsEl.children[i].classList.toggle('off', !me.own[i]);
+    for (var i = 0; i < 3; i++) {
+      var sidx = me.slots[i], el = slotsEl.children[i];
+      var txt = (i + 1) + ' ' + (sidx >= 0 ? W[ORDER[sidx]].name : '—');
+      if (slotKey[i] !== txt) { slotKey[i] = txt; el.textContent = txt; }
+      el.classList.toggle('on', armed && sidx === me.wi);
+      el.classList.toggle('off', sidx < 0);
     }
     var hp = Math.max(0, Math.round(me.hp));
     setHTML('hpnum', hp + '<small>CAN</small>');
@@ -1768,8 +1786,9 @@
     $('armfill').style.width = (am / (S.ARMORS[me.al || 1].hp) * 100) + '%';
     $('armbar').classList.toggle('gone', am <= 0);
     var inv = [];
-    inv.push((IS_TOUCH ? '' : 'G ') + 'Qumbara ' + me.gr);
-    inv.push((IS_TOUCH ? '' : 'H ') + 'Tüstü ' + me.sm);
+    inv.push('Bomba ' + me.gr);
+    inv.push('Tüstü ' + me.sm);
+    if (me.gr + me.sm > 0 && !IS_TOUCH) inv.push('F: at');
     if (me.sc) inv.push('Durbin');
     if (me.su) inv.push('Susdurucu');
     setText('inv', inv.join(' · '));
@@ -2036,6 +2055,15 @@
     var cp = Math.cos(me.pitch);
     send({ t: 'throw', k: kind, dx: -Math.sin(me.yaw) * cp, dy: Math.sin(me.pitch), dz: -Math.cos(me.yaw) * cp });
     tone(260, 0.14, 0.15, 'sine');
+  }
+  // F / FIRLAT düyməsi: əlimizdə olan atılan əşyalardan (bomba, tüstü) təsadüfi birini atır
+  function throwRandom() {
+    if (!joined || !me.alive || car.id) return;
+    var kinds = [];
+    if (me.gr > 0) kinds.push('frag');
+    if (me.sm > 0) kinds.push('smoke');
+    if (!kinds.length) { tone(140, 0.12, 0.15, 'square'); addFeed('Atmaq üçün bomba və ya tüstü yoxdur'); return; }
+    throwNade(kinds[(Math.random() * kinds.length) | 0]);
   }
   function addBoom(p, now) {
     var mat = new THREE.MeshBasicMaterial({ color: 0xffa640, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
@@ -2549,7 +2577,12 @@
   function chatting() { return document.activeElement === $('chat'); }
   function lockPointer() {
     if (IS_TOUCH) return;
-    try { var p = canvas.requestPointerLock(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+    var plain = function () { try { var q = canvas.requestPointerLock(); if (q && q.catch) q.catch(function () {}); } catch (e2) {} };
+    if (!settings.raw) return plain();
+    try {
+      var p = canvas.requestPointerLock({ unadjustedMovement: true });
+      if (p && p.catch) p.catch(plain);
+    } catch (e) { plain(); }
   }
   // tam ekran: Ctrl+W kimi brauzer qısayollarını klaviatura kilidi ilə tutmaq üçün
   function goFullscreen() {
@@ -2590,11 +2623,21 @@
   document.addEventListener('pointerlockchange', updatePause);
   $('pause').addEventListener('click', function () { audio(); lockPointer(); goFullscreen(); });
 
+  // baxış həssaslığı: görmə bucağına görə dəqiq miqyas, nişan (ADS) vurğusu, Y oxu nisbəti
+  function lookScale() {
+    var f = Math.tan(camera.fov * Math.PI / 360) / Math.tan(BASE_FOV * Math.PI / 360);
+    return f * (me.ads ? settings.asens : 1);
+  }
+  function addLook(dyaw, dpitch) {
+    me.yaw += dyaw;
+    me.pitch = clamp(me.pitch + dpitch * settings.ysens, -1.5, 1.5);
+  }
   document.addEventListener('mousemove', function (e) {
     if (!joined || !locked()) return;
-    var k = 0.0022 * sens * (camera.fov / BASE_FOV);
-    me.yaw -= e.movementX * k;
-    me.pitch = clamp(me.pitch - e.movementY * k, -1.5, 1.5);
+    var mx = e.movementX, my = e.movementY;
+    if (Math.abs(mx) > 600 || Math.abs(my) > 600) return; // brauzerin atlama xətası
+    var k = 0.0022 * sens * lookScale();
+    addLook(-mx * k, -my * k);
   });
   document.addEventListener('mousedown', function (e) {
     if (!joined || !locked()) return;
@@ -2609,10 +2652,7 @@
   document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   document.addEventListener('wheel', function (e) {
     if (!joined || !locked()) return;
-    for (var k = 1; k <= ORDER.length; k++) {
-      var ni = (me.wi + (e.deltaY > 0 ? k : -k) + ORDER.length * 2) % ORDER.length;
-      if (me.own[ni]) { switchWeapon(ni); break; }
-    }
+    cycleSlot(e.deltaY > 0 ? 1 : -1);
   }, { passive: true });
 
   document.addEventListener('keydown', function (e) {
@@ -2633,14 +2673,14 @@
     if (e.code === 'Tab') { boardHeld = true; updateBoardVisibility(); }
     else if (e.code === 'KeyR') startReload(performance.now());
     else if (e.code === 'Enter') { openChat(); e.preventDefault(); }
-    else if (e.code === 'KeyF') toggleFullscreen();
+    else if (e.code === 'KeyF') throwRandom();
     else if (e.code === 'KeyE') { if (nearGrave && me.alive) reviveHold = true; else interact(); }
     else if (e.code === 'KeyB' && mode === 'zombie') toggleShop();
     else if (e.code === 'KeyL') toggleFlash();
     else if (e.code === 'KeyQ') dropWeapon();
     else if (e.code === 'KeyG') throwNade('frag');
     else if (e.code === 'KeyH') throwNade('smoke');
-    else if (/^Digit[0-9]$/.test(e.code)) switchWeapon((+e.code.slice(5) + 9) % 10);
+    else if (/^Digit[1-3]$/.test(e.code)) switchSlot(+e.code.slice(5) - 1);
   });
   document.addEventListener('keyup', function (e) {
     keys[e.code] = false;
@@ -2682,11 +2722,11 @@
     me.lastFire = now;
     me.ammo[me.wi]--;
     var cp = Math.cos(me.pitch);
-    send({ t: 'shoot', w: w.id, dx: -Math.sin(me.yaw) * cp, dy: Math.sin(me.pitch), dz: -Math.cos(me.yaw) * cp });
+    send({ t: 'shoot', w: w.id, ads: me.ads ? 1 : 0, lag: 110, dx: -Math.sin(me.yaw) * cp, dy: Math.sin(me.pitch), dz: -Math.cos(me.yaw) * cp });
     shotSound(w.id, me.su ? 0.12 : 0.45);
     ejectShell(w.id, camera.position, me.yaw, true);
     me.pitch = clamp(me.pitch + w.recoil * (me.ads ? 0.5 : 1), -1.5, 1.5);
-    me.yaw += (Math.random() - 0.5) * w.recoil * 0.6;
+    me.yaw += (Math.random() - 0.5) * w.recoil * 0.25;
     me.kick = Math.min(0.12, me.kick + (w.recoil > 0.05 ? 0.1 : 0.04));
     flashUntil = now + (me.su ? 0 : 50);
     if (me.ammo[me.wi] === 0) startReload(now);
@@ -2764,7 +2804,16 @@
 
     if (joined) {
       if (me.alive) {
-        guard('move', function () { if (car.id) driveCar(dt); else move(dt); });
+        guard('look', function () {
+        if (pendX || pendY) {
+          var a = 1 - Math.exp(-dt / 0.022), tx = pendX * a, ty = pendY * a;
+          if (Math.abs(pendX) < 0.05) tx = pendX; if (Math.abs(pendY) < 0.05) ty = pendY;
+          pendX -= tx; pendY -= ty;
+          var k = 0.0042 * sens * settings.tsens * lookScale();
+          addLook(-tx * k, -ty * k);
+        }
+      });
+      guard('move', function () { if (car.id) driveCar(dt); else move(dt); });
         if (me.reloading && now >= me.reloadEnd) { me.reloading = false; me.ammo[me.wi] = magOf(ORDER[me.wi]); }
         if (me.fireHeld) guard('fire', function () { tryFire(now); });
       }
@@ -2883,6 +2932,7 @@
       jk.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
     }
     function joyEnd() { joyId = null; tc.move.x = 0; tc.move.y = 0; jk.style.transform = 'translate(0,0)'; }
+    var lastLt = 0;
     function findTouch(e, id) {
       for (var i = 0; i < e.changedTouches.length; i++) if (e.changedTouches[i].identifier === id) return e.changedTouches[i];
       return null;
@@ -2892,14 +2942,17 @@
     js.addEventListener('touchend', function (e) { if (findTouch(e, joyId)) joyEnd(); });
     js.addEventListener('touchcancel', function (e) { if (findTouch(e, joyId)) joyEnd(); });
 
-    look.addEventListener('touchstart', function (e) { e.preventDefault(); if (editMode) return; var t = e.changedTouches[0]; lookId = t.identifier; lx = t.clientX; ly = t.clientY; }, { passive: false });
+    look.addEventListener('touchstart', function (e) { e.preventDefault(); if (editMode) return; var t = e.changedTouches[0]; lookId = t.identifier; lx = t.clientX; ly = t.clientY; lastLt = e.timeStamp; }, { passive: false });
     look.addEventListener('touchmove', function (e) {
       e.preventDefault();
       var t = findTouch(e, lookId);
       if (editMode || !t || !me.alive) return;
-      var k = 0.0042 * sens * (camera.fov / BASE_FOV);
-      me.yaw -= (t.clientX - lx) * k;
-      me.pitch = clamp(me.pitch - (t.clientY - ly) * k, -1.5, 1.5);
+      var dx = t.clientX - lx, dy = t.clientY - ly;
+      var ev = Math.max(4, e.timeStamp - lastLt); lastLt = e.timeStamp;
+      // yavaş hərəkət dəqiq, sürətli sürüşmə daha geniş (sürətlənmə)
+      var v = Math.hypot(dx, dy) / ev;
+      var mult = 1 + settings.accel * 1.5 * clamp((v - 0.25) / 1.5, 0, 1);
+      pendX += dx * mult; pendY += dy * mult;
       lx = t.clientX; ly = t.clientY;
     }, { passive: false });
     look.addEventListener('touchend', function (e) { if (findTouch(e, lookId)) lookId = null; });
@@ -2918,8 +2971,7 @@
     btn('tm', function () { toggleShop(); });
     btn('tl', function () { toggleFlash(); });
     btn('tq', function () { dropWeapon(); });
-    btn('tg', function () { throwNade('frag'); });
-    btn('th', function () { throwNade('smoke'); });
+    btn('tg', function () { throwRandom(); });
     btn('tr', function () { startReload(performance.now()); });
     btn('tb', function () { boardHeld = true; updateBoardVisibility(); }, function () { boardHeld = false; updateBoardVisibility(); });
     function toggle(id, get, set) {
@@ -2932,9 +2984,9 @@
       document.body.classList.toggle('ads', me.ads);
     });
     // silah sətirinə toxunaraq dəyişmək
-    for (var i = 0; i < slotsEl.children.length; i++) {
+    for (var i = 0; i < 3; i++) {
       (function (idx) {
-        slotsEl.children[idx].addEventListener('touchstart', function (e) { e.preventDefault(); if (!editMode) switchWeapon(idx); }, { passive: false });
+        slotsEl.children[idx].addEventListener('touchstart', function (e) { e.preventDefault(); if (!editMode) switchSlot(idx); }, { passive: false });
       })(i);
     }
     document.addEventListener('touchmove', function (e) {
@@ -2945,8 +2997,8 @@
   initTouch();
 
   /* ======================= Ayarlar və düymə düzənləyicisi ======================= */
-  var CTL_IDS = ['js', 'tf', 'tj', 'ta', 'tr', 'tcr', 'ts', 'tb', 'tg', 'th', 'te', 'tq', 'tm', 'tl'];
-  var CTL_NAMES = { js: 'Joystik', tf: 'Atəş', tj: 'Tullan', ta: 'Nişan', tr: 'Doldur', tcr: 'Əyil', ts: 'Qaç', tb: 'Cədvəl', tg: 'Qumbara', th: 'Tüstü', te: 'Maşın', tq: 'Silah at', tm: 'Mağaza', tl: 'Fənər' };
+  var CTL_IDS = ['js', 'tf', 'tj', 'ta', 'tr', 'tcr', 'ts', 'tb', 'tg', 'te', 'tq', 'tm', 'tl'];
+  var CTL_NAMES = { js: 'Joystik', tf: 'Atəş', tj: 'Tullan', ta: 'Nişan', tr: 'Doldur', tcr: 'Əyil', ts: 'Qaç', tb: 'Cədvəl', tg: 'Fırlat', te: 'Maşın', tq: 'Silah at', tm: 'Mağaza', tl: 'Fənər' };
   var layout = {};
   try {
     var lraw = JSON.parse(store.get('arena-layout', '{}'));
@@ -3038,6 +3090,43 @@
   $('edreset').addEventListener('click', resetLayout);
   $('eddone').addEventListener('click', function () { setEdit(false); });
 
+  /* ---- giroskop ---- */
+  var gyro = { on: false, last: 0, events: 0, started: 0 };
+  function gyroSupported() { return typeof DeviceMotionEvent !== 'undefined'; }
+  function onMotion(e) {
+    gyro.events++;
+    if (!settings.gyro || !joined || !me.alive || editMode || car.id || !IS_TOUCH) { gyro.last = 0; return; }
+    if (!$('settings').hidden || shopOpen()) { gyro.last = 0; return; }
+    var r = e.rotationRate; if (!r) return;
+    var now = performance.now();
+    var dt = gyro.last ? Math.min(0.05, (now - gyro.last) / 1000) : 0.016; gyro.last = now;
+    var ang = (screen.orientation && screen.orientation.angle != null) ? screen.orientation.angle : (window.orientation || 0);
+    ang = ((ang % 360) + 360) % 360;
+    var b = r.beta || 0, g = r.gamma || 0, yr, pr;
+    if (ang === 90) { yr = b; pr = -g; } else if (ang === 270) { yr = -b; pr = g; } else if (ang === 180) { yr = -g; pr = -b; } else { yr = g; pr = b; }
+    if (Math.abs(yr) < 0.35) yr = 0; if (Math.abs(pr) < 0.35) pr = 0;
+    if (Math.abs(yr) > 1500 || Math.abs(pr) > 1500) return;
+    var k = Math.PI / 180 * dt * settings.gsens * 1.6 * lookScale();
+    addLook(yr * k * (settings.ginvx ? -1 : 1), pr * k * (settings.ginvy ? -1 : 1));
+  }
+  function startGyro() {
+    if (!gyroSupported()) { return false; }
+    var go = function () {
+      if (gyro.on) return;
+      gyro.on = true; gyro.started = performance.now(); gyro.events = 0;
+      window.addEventListener('devicemotion', onMotion);
+    };
+    try {
+      if (typeof DeviceMotionEvent.requestPermission === 'function') {
+        DeviceMotionEvent.requestPermission().then(function (s) {
+          if (s === 'granted') go(); else { settings.gyro = false; saveSettings(); syncSettingsUI(); }
+        }).catch(function () { settings.gyro = false; saveSettings(); syncSettingsUI(); });
+      } else go();
+    } catch (e) { go(); }
+    return true;
+  }
+  if (settings.gyro && gyroSupported() && typeof DeviceMotionEvent.requestPermission !== 'function') startGyro();
+
   /* ---- ayarlar pəncərəsi ---- */
   function syncSettingsUI() {
     $('s-sound').checked = settings.sound;
@@ -3047,6 +3136,10 @@
     $('s-hits').checked = settings.hits;
     $('s-autorun').checked = settings.autorun;
     $('s-sens').value = settings.sens;
+    [['s-asens', 'asens'], ['s-ysens', 'ysens'], ['s-tsens', 'tsens'], ['s-accel', 'accel'], ['s-gsens', 'gsens']].forEach(function (p) { $(p[0]).value = settings[p[1]]; });
+    [['s-raw', 'raw'], ['s-gyro', 'gyro'], ['s-ginvx', 'ginvx'], ['s-ginvy', 'ginvy']].forEach(function (p) { $(p[0]).checked = settings[p[1]]; });
+    $('s-gyro').disabled = !gyroSupported();
+    $('s-gyro-hint').textContent = !gyroSupported() ? 'Bu cihaz/brauzer giroskopu dəstəkləmir.' : settings.gyro ? (gyro.events > 3 ? 'Giroskop işləyir. Telefonu çevirərək nişan alın.' : 'Giroskop məlumatı gözlənilir... (iPhone-da icazə verin)') : 'Telefonu fiziki çevirərək nişan almaq üçün aç.';
     $('s-edit').disabled = !joined;
     $('s-edit-hint').textContent = joined ? 'Düyməni sürüşdürüb yerini, sürgü ilə ölçüsünü dəyişin.' : 'Oyuna qoşulandan sonra mümkündür.';
   }
@@ -3059,6 +3152,18 @@
       applyAudio();
       saveSettings();
     });
+  });
+  [['s-asens', 'asens'], ['s-ysens', 'ysens'], ['s-tsens', 'tsens'], ['s-accel', 'accel'], ['s-gsens', 'gsens']].forEach(function (p) {
+    $(p[0]).addEventListener('input', function () { settings[p[1]] = parseFloat($(p[0]).value) || 0; saveSettings(); });
+  });
+  [['s-raw', 'raw'], ['s-ginvx', 'ginvx'], ['s-ginvy', 'ginvy']].forEach(function (p) {
+    $(p[0]).addEventListener('change', function () { settings[p[1]] = $(p[0]).checked; saveSettings(); });
+  });
+  $('s-gyro').addEventListener('change', function () {
+    settings.gyro = $('s-gyro').checked; saveSettings();
+    if (settings.gyro) { if (!startGyro()) { settings.gyro = false; $('s-gyro').checked = false; } }
+    setTimeout(syncSettingsUI, 1200);
+    syncSettingsUI();
   });
   $('s-vol').addEventListener('input', function () { settings.volume = parseFloat($('s-vol').value); applyAudio(); saveSettings(); });
   function setSens(v) {
