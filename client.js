@@ -2967,12 +2967,13 @@
       el.addEventListener('touchend', end, { passive: false });
       el.addEventListener('touchcancel', end, { passive: false });
     }
-    btn('tf', function () { me.fireHeld = true; me.fireFresh = true; }, function () { me.fireHeld = false; });
+    btn('tf', function () { me.fireHeld = true; me.fireFresh = true; guard('fire', function () { tryFire(performance.now()); }); }, function () { me.fireHeld = false; });
     btn('tj', function () { tc.jump = true; });
     btn('te', function () { if (nearGrave && me.alive) reviveHold = true; else interact(); }, function () { reviveHold = false; });
     btn('tm', function () { toggleShop(); });
     btn('tl', function () { toggleFlash(); });
     btn('tq', function () { dropWeapon(); });
+    btn('tw', function () { cycleSlot(1); });
     btn('tg', function () { throwRandom(); });
     btn('tr', function () { startReload(performance.now()); });
     btn('tb', function () { boardHeld = true; updateBoardVisibility(); }, function () { boardHeld = false; updateBoardVisibility(); });
@@ -2988,7 +2989,8 @@
     // silah sətirinə toxunaraq dəyişmək
     for (var i = 0; i < 3; i++) {
       (function (idx) {
-        slotsEl.children[idx].addEventListener('touchstart', function (e) { e.preventDefault(); if (!editMode) switchSlot(idx); }, { passive: false });
+        slotsEl.children[idx].addEventListener('touchstart', function (e) { e.preventDefault(); e.stopPropagation(); if (!editMode) switchSlot(idx); }, { passive: false });
+        slotsEl.children[idx].addEventListener('click', function () { if (!editMode) switchSlot(idx); });
       })(i);
     }
     document.addEventListener('touchmove', function (e) {
@@ -2999,8 +3001,8 @@
   initTouch();
 
   /* ======================= Ayarlar və düymə düzənləyicisi ======================= */
-  var CTL_IDS = ['js', 'tf', 'tj', 'ta', 'tr', 'tcr', 'ts', 'tb', 'tg', 'te', 'tq', 'tm', 'tl'];
-  var CTL_NAMES = { js: 'Joystik', tf: 'Atəş', tj: 'Tullan', ta: 'Nişan', tr: 'Doldur', tcr: 'Əyil', ts: 'Qaç', tb: 'Cədvəl', tg: 'Fırlat', te: 'Maşın', tq: 'Silah at', tm: 'Mağaza', tl: 'Fənər' };
+  var CTL_IDS = ['js', 'tf', 'tj', 'ta', 'tr', 'tcr', 'ts', 'tb', 'tg', 'te', 'tq', 'tm', 'tl', 'tw'];
+  var CTL_NAMES = { js: 'Joystik', tf: 'Atəş', tj: 'Tullan', ta: 'Nişan', tr: 'Doldur', tcr: 'Əyil', ts: 'Qaç', tb: 'Cədvəl', tg: 'Fırlat', te: 'Maşın', tq: 'Silah at', tm: 'Mağaza', tl: 'Fənər', tw: 'Silah dəyiş' };
   var layout = {};
   try {
     var lraw = JSON.parse(store.get('arena-layout', '{}'));
@@ -3098,6 +3100,7 @@
   var IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   function onMotion(e) {
     gyro.events++;
+    if (gyro.oev > 5) return; // deviceorientation işləyir, rotationRate lazım deyil
     if (!settings.gyro || !joined || !me.alive || editMode || car.id || !IS_TOUCH) { gyro.last = 0; return; }
     if (!$('settings').hidden || shopOpen()) { gyro.last = 0; return; }
     var r = e.rotationRate; if (!r) return;
@@ -3133,17 +3136,47 @@
     var k = Math.PI / 180 * dt * settings.gsens * 1.6 * lookScale();
     addLook(yr * k * (settings.ginvx ? -1 : 1), pr * k * (settings.ginvy ? -1 : 1));
   }
+
+  // Giroskop: deviceorientation-dan telefonun baxış istiqamətini (ekrandan içəri) hesablayıb dəyişikliyi tətbiq edirik.
+  // Ekranın fırlanma bucağından asılı deyil: sola çevir → sola, yuxarı qaldır → yuxarı.
+  var gOri = { has: false, yaw: 0, pitch: 0 };
+  function onOrient(e) {
+    if (e.alpha == null || e.beta == null || e.gamma == null) return;
+    gyro.oev = (gyro.oev || 0) + 1;
+    var D = Math.PI / 180, a = e.alpha * D, b = e.beta * D, g = e.gamma * D;
+    var ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cg = Math.cos(g), sg = Math.sin(g);
+    // cihazın z oxu (ekrandan çölə) dünya koordinatında: x=şərq, y=şimal, z=yuxarı
+    var zx = ca * sg + sa * sb * cg, zy = sa * sg - ca * sb * cg, zz = cb * cg;
+    // baxış = -z (ekrandan içəri)
+    var fx = -zx, fy = -zy, fz = -zz;
+    var hm = Math.hypot(fx, fy);
+    if (!settings.gyro || !joined || !me.alive || editMode || car.id || !IS_TOUCH || !$('settings').hidden || shopOpen()) { gOri.has = false; return; }
+    if (hm < 0.25) { gOri.has = false; return; }
+    var yaw = -Math.atan2(fx, fy), pitch = Math.asin(clamp(fz, -1, 1));
+    if (gOri.has) {
+      var dy = yaw - gOri.yaw;
+      while (dy > Math.PI) dy -= 2 * Math.PI;
+      while (dy < -Math.PI) dy += 2 * Math.PI;
+      var dp = pitch - gOri.pitch;
+      if (Math.abs(dy) < 1.2 && Math.abs(dp) < 1.2 && (Math.abs(dy) > 0.0004 || Math.abs(dp) > 0.0004)) {
+        var k = settings.gsens * 1.6 * lookScale();
+        addLook(dy * k * (settings.ginvx ? -1 : 1), dp * k * (settings.ginvy ? -1 : 1));
+      }
+    }
+    gOri.has = true; gOri.yaw = yaw; gOri.pitch = pitch;
+  }
   function startGyro() {
     if (!gyroSupported()) { return false; }
     var go = function () {
       if (gyro.on) return;
       gyro.on = true; gyro.started = performance.now(); gyro.events = 0;
       window.addEventListener('devicemotion', onMotion);
+      window.addEventListener('deviceorientation', onOrient);
     };
     try {
       if (typeof DeviceMotionEvent.requestPermission === 'function') {
         DeviceMotionEvent.requestPermission().then(function (s) {
-          if (s === 'granted') go(); else { settings.gyro = false; saveSettings(); syncSettingsUI(); }
+          if (s === 'granted') { try { if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) DeviceOrientationEvent.requestPermission().catch(function () {}); } catch (e) {} go(); } else { settings.gyro = false; saveSettings(); syncSettingsUI(); }
         }).catch(function () { settings.gyro = false; saveSettings(); syncSettingsUI(); });
       } else go();
     } catch (e) { go(); }
@@ -3163,7 +3196,7 @@
     [['s-asens', 'asens'], ['s-ysens', 'ysens'], ['s-tsens', 'tsens'], ['s-accel', 'accel'], ['s-gsens', 'gsens']].forEach(function (p) { $(p[0]).value = settings[p[1]]; });
     [['s-raw', 'raw'], ['s-gyro', 'gyro'], ['s-ginvx', 'ginvx'], ['s-ginvy', 'ginvy']].forEach(function (p) { $(p[0]).checked = settings[p[1]]; });
     $('s-gyro').disabled = !gyroSupported();
-    $('s-gyro-hint').textContent = !gyroSupported() ? 'Bu cihaz/brauzer giroskopu dəstəkləmir.' : settings.gyro ? (gyro.events > 3 ? 'Giroskop işləyir. Telefonu çevirərək nişan alın.' : 'Giroskop məlumatı gözlənilir... (iPhone-da icazə verin)') : 'Telefonu fiziki çevirərək nişan almaq üçün aç.';
+    $('s-gyro-hint').textContent = !gyroSupported() ? 'Bu cihaz/brauzer giroskopu dəstəkləmir.' : settings.gyro ? (gyro.events + (gyro.oev || 0) > 3 ? 'Giroskop işləyir. Telefonu çevirərək nişan alın.' : 'Giroskop məlumatı gözlənilir... (iPhone-da icazə verin)') : 'Telefonu fiziki çevirərək nişan almaq üçün aç.';
     $('s-edit').disabled = !joined;
     $('s-edit-hint').textContent = joined ? 'Düyməni sürüşdürüb yerini, sürgü ilə ölçüsünü dəyişin.' : 'Oyuna qoşulandan sonra mümkündür.';
   }

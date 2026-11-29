@@ -177,4 +177,10 @@ Ayarlar pəncərəsində (⚙): baxış həssaslığı, nişan (ADS) həssaslı�
 - Fasilə və Ayarlar pəncərəsində **Seçim ekranına qayıt** düyməsi var (telefonda dişli ⚙ → Ayarlar).
 
 ## Giroskop (yenilənib)
-Giroskop artıq ekranın fırlanma bucağına yox, telefonun ağırlıq istiqamətinə görə hesablanır: telefonu sola çevirsən sola, sağa çevirsən sağa, yuxarı qaldırsan yuxarı, aşağı endirsən aşağı baxır. Üfüqi tutuşun hər iki tərəfində işləyir. Yenə tərsdirsə, Ayarlarda "sağ-sol tərsinə" / "yuxarı-aşağı tərsinə" qutularından birini işarələ.
+Giroskop artıq `deviceorientation` ilə telefonun baxış istiqamətini (ekrandan içəri) hesablayır və dəyişikliyi nişana tətbiq edir. Ekranın fırlanma bucağından asılı deyil: telefonu sola çevirsən sola, sağa çevirsən sağa, yuxarı qaldırsan yuxarı, aşağı endirsən aşağı baxır. Yalnız bu məlumat gəlmirsə köhnə `rotationRate` üsulu ehtiyat kimi işləyir. Bir ox tərsdirsə, Ayarlarda "tərsinə" qutularından birini işarələ.
+
+## Telefon: silah slotları
+1/2/3 slot düymələri (ekranın yuxarı ortasında) artıq toxunuşa cavab verir: əvvəl şəffaf baxış sahəsi 2 və 3-cü düymənin üstünü örtürdü. Atəş düyməsinə qısa toxunuş da artıq atəş edir.
+
+## Telefon: silah dəyişmək
+Sağ tərəfdə (FIRLAT düyməsinin altında) böyük **SİLAH DƏYİŞ** düyməsi var: hər toxunuşda növbəti slotdakı silaha keçir. Yuxarı ortadakı 1/2/3 yazılarına toxunmaq da işləyir. Düymənin yerini Ayarlar → düymələri dəyiş bölməsindən sürüşdürə bilərsən.

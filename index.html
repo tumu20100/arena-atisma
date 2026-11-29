@@ -197,6 +197,7 @@ body.touch .fsbtn { right: calc(max(14px, env(safe-area-inset-right, 0px)) + 78p
 .lo-bar { position: sticky; bottom: 0; margin: 0 -10px; padding: 8px 10px max(10px, env(safe-area-inset-bottom, 0px)); background: rgba(10,13,17,.96); border-top: 1px solid var(--line); z-index: 2; }
 @media (max-height: 520px) { .wgrid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; } .wc { padding: 6px; } .wc .st { height: 9px; } .wc .st em { font-size: 7px; line-height: 9px; } #loadout h2 { margin: 0 0 4px; } }
 #tg { right: max(14px, env(safe-area-inset-right, 0px)); }
+#tw { right: max(14px, env(safe-area-inset-right, 0px)); top: 160px; z-index: 6; background: rgba(255,183,3,.35); border-color: rgba(255,183,3,.8); line-height: 1.1; }
 #tj { right: calc(max(30px, env(safe-area-inset-right, 0px)) + 112px); bottom: max(52px, env(safe-area-inset-bottom, 0px)); }
 #ta { right: calc(max(30px, env(safe-area-inset-right, 0px)) + 14px); bottom: calc(max(36px, env(safe-area-inset-bottom, 0px)) + 112px); }
 #tr { right: calc(max(30px, env(safe-area-inset-right, 0px)) + 90px); bottom: calc(max(36px, env(safe-area-inset-bottom, 0px)) + 96px); }
@@ -215,7 +216,7 @@ body.touch #helmbar, body.touch #armbar { font-size: 10px; margin-top: 4px; }
 body.touch #ammobox { left: calc(50% + 10px); right: auto; bottom: 12px; text-align: left; }
 body.touch #ammo { font-size: 30px; }
 body.touch #wname { font-size: 13px; }
-body.touch #slots { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); margin: 0; pointer-events: auto; }
+body.touch #slots { z-index: 6; position: fixed; top: 64px; left: 50%; transform: translateX(-50%); margin: 0; pointer-events: auto; }
 body.touch #slots span { padding: 8px 10px; font-size: 13px; }
 body.touch #feed div:not(:nth-last-child(-n+3)) { display: none; }
 body.touch #info { padding: 4px 8px; font-size: 12px; max-width: 150px; }
@@ -306,6 +307,7 @@ body.editing .sel { outline: 3px solid var(--amber) !important; background-color
     <div class="tb mini" id="tm" role="button">MAĞAZA</div>
     <div class="tb mini" id="tl" role="button">FƏNƏR</div>
     <div class="tb mini" id="tg" role="button">FIRLAT</div>
+    <div class="tb mini" id="tw" role="button">SİLAH<br>DƏYİŞ</div>
   </div>
 </div>
 <div id="rotate" class="screen"><div class="box" style="text-align:center"><h2 style="margin:0 0 6px;font-size:28px">Telefonu üfüqi çevirin</h2><p class="sub" style="margin:0">Oyun yalnız üfüqi vəziyyətdə rahat oynanır.</p></div></div>
