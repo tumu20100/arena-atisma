@@ -8,7 +8,7 @@
   };
   var clamp = S.clamp;
   var settings = { sound: true, volume: 0.8, shots: true, steps: true, hits: true, autorun: true, sens: 1,
-    asens: 1, ysens: 1, tsens: 1, accel: 0.35, raw: true, gyro: false, gsens: 1, ginvx: false, ginvy: false };
+    asens: 1, ysens: 1, tsens: 1, accel: 0.35, raw: true, gyro: false, gsens: 1, ginvx: false, ginvy: false, gfxm: '0' };
   (function loadSettings() {
     try {
       var raw = store.get('arena-settings', null);
@@ -36,10 +36,11 @@
 
   /* ======================= Renderer və səhnələr ======================= */
   var canvas = $('c');
-  var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+  var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_TOUCH ? 1.5 : 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false; // kölgə xəritəsi hər 2-ci kadrda və ya günəş qutusu hərəkət edəndə yenilənir
   renderer.autoClear = false; // iki keçid: dünya, sonra silah
   var maxAniso = 4;
   try { maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy()); } catch (e) {}
@@ -564,10 +565,10 @@
     gnd.rotation.x = -Math.PI / 2; gnd.receiveShadow = true;
     world.add(gnd);
 
-    // eyni materialı paylaşan qutular 110 m-lik hissələrə birləşdirilir (görünməyən hissələr çəkilmir)
+    // eyni materialı paylaşan qutular 48 m-lik hissələrə birləşdirilir (görünməyən hissələr çəkilmir)
     var CH = {};
     function mg(key, mat, x, z, cast, recv) {
-      var k = key + '@' + Math.floor(x / 110) + ',' + Math.floor(z / 110);
+      var k = key + '@' + Math.floor(x / 48) + ',' + Math.floor(z / 48);
       var o = CH[k];
       if (!o) { o = CH[k] = new Merger(mat); o.cast = cast; o.recv = recv; }
       return o;
@@ -616,6 +617,8 @@
     document.body.classList.toggle('lootmap', !!map.loot);
     document.body.classList.toggle('zmode', mode === 'zombie');
     if (id === 'island' || id === 'town') buildIsland(map); else buildArena(map);
+    world.traverse(function (o) { o.matrixAutoUpdate = false; o.updateMatrix(); });
+    if (typeof applyGfx === 'function' && typeof gfxLevel === 'number') setGfxMode(settings.gfxm);
   }
   buildWorld('arena');
 
@@ -2793,15 +2796,54 @@
   /* ======================= Əsas dövr ======================= */
   var last = performance.now(), bobT = 0, curFov = BASE_FOV, errSeen = {};
   // bir alt-sistem xəta versə də oyun donmasın: xəta ekranda göstərilir, qalanı işləməyə davam edir
+
+  /* ======================= Qrafika keyfiyyəti (avtomatik) ======================= */
+  // 0 yüksək · 1 kölgəsiz · 2 + aşağı həll · 3 + qısa görünmə məsafəsi
+  var gfxLevel = 0, gfxBasePR = Math.min(window.devicePixelRatio || 1, IS_TOUCH ? 1.5 : 2);
+  var gfxAcc = 0, gfxN = 0, gfxCool = 0, gfxLabel = '';
+  function applyGfx(level) {
+    level = Math.max(0, Math.min(3, level));
+    var shadowsWanted = level === 0;
+    if (sun.castShadow !== shadowsWanted) sun.castShadow = shadowsWanted;
+    var pr = level >= 3 ? Math.min(gfxBasePR, 0.7) : level >= 2 ? Math.min(gfxBasePR, 1) : gfxBasePR;
+    if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); resize(); }
+    var big = curMapId === 'island';
+    var f = FOG[curMapId] || [55, 200];
+    var cut = level >= 3 ? 0.6 : 1;
+    scene.fog.near = f[0] * cut; scene.fog.far = f[1] * cut;
+    camera.far = (curMapId === 'island' ? 520 : curMapId === 'town' ? 200 : 300) * (level >= 3 ? 0.65 : 1);
+    camera.updateProjectionMatrix();
+    gfxLevel = level;
+    gfxLabel = ['Yüksək', 'Orta (kölgəsiz)', 'Aşağı', 'Ən aşağı'][level];
+  }
+  function setGfxMode(v) {
+    settings.gfxm = v;
+    if (v === 'auto') applyGfx(0);
+    else applyGfx(parseInt(v, 10) || 0);
+    saveSettings();
+  }
+  function gfxWatch(dt) {
+    if (settings.gfxm !== 'auto' || !joined) { gfxAcc = 0; gfxN = 0; return; }
+    if (document.hidden) { gfxAcc = 0; gfxN = 0; return; }
+    gfxAcc += dt; gfxN++;
+    if (gfxCool > 0) { gfxCool -= dt; gfxAcc = 0; gfxN = 0; return; }
+    if (gfxAcc >= 2) {
+      var avg = gfxAcc / gfxN; // saniyə / kadr
+      gfxAcc = 0; gfxN = 0;
+      if (avg > 0.034 && gfxLevel < 3) { applyGfx(gfxLevel + 1); gfxCool = 2.5; }
+    }
+  }
   function guard(name, fn) {
     try { fn(); } catch (e) {
       if (!errSeen[name]) { errSeen[name] = 1; try { console.error(name, e); if (window.__showErr) window.__showErr(name + ': ' + (e && e.message) + ' ' + String(e && e.stack || '').split('\n')[1]); } catch (e2) {} }
     }
   }
+  var sunCX = 1e9, sunCZ = 1e9, shadowTick = 0;
   function frame(now) {
     requestAnimationFrame(frame);
     var dt = Math.min(0.05, (now - last) / 1000);
     last = now;
+    gfxWatch(Math.min(0.25, dt < 0.001 ? 0.016 : dt * 1));
     var drawVM = false;
 
     if (joined) {
@@ -2887,6 +2929,9 @@
 
     // günəşin kölgə qutusu oyunçunu izləyir (böyük xəritələr üçün)
     var sx = Math.round(camera.position.x / 2) * 2, sz = Math.round(camera.position.z / 2) * 2;
+    var cellMoved = sx !== sunCX || sz !== sunCZ; sunCX = sx; sunCZ = sz;
+    shadowTick++;
+    if (cellMoved || (shadowTick & 1) === 0) renderer.shadowMap.needsUpdate = true;
     sun.target.position.set(sx, 0, sz);
     sun.position.set(sx + SUN_POS.x, SUN_POS.y, sz + SUN_POS.z);
     sun.target.updateMatrixWorld();
@@ -3197,6 +3242,8 @@
     [['s-raw', 'raw'], ['s-gyro', 'gyro'], ['s-ginvx', 'ginvx'], ['s-ginvy', 'ginvy']].forEach(function (p) { $(p[0]).checked = settings[p[1]]; });
     $('s-gyro').disabled = !gyroSupported();
     $('s-gyro-hint').textContent = !gyroSupported() ? 'Bu cihaz/brauzer giroskopu dəstəkləmir.' : settings.gyro ? (gyro.events + (gyro.oev || 0) > 3 ? 'Giroskop işləyir. Telefonu çevirərək nişan alın.' : 'Giroskop məlumatı gözlənilir... (iPhone-da icazə verin)') : 'Telefonu fiziki çevirərək nişan almaq üçün aç.';
+    $('s-gfx').value = String(settings.gfxm);
+    $('s-gfx-hint').textContent = 'Hazırda: ' + gfxLabel + (settings.gfxm === 'auto' ? ' (oyun donarsa avtomatik aşağı düşür)' : '');
     $('s-edit').disabled = !joined;
     $('s-edit-hint').textContent = joined ? 'Düyməni sürüşdürüb yerini, sürgü ilə ölçüsünü dəyişin.' : 'Oyuna qoşulandan sonra mümkündür.';
   }
@@ -3228,6 +3275,7 @@
     $('s-sens').value = v; $('sens').value = v;
     saveSettings();
   }
+  $('s-gfx').addEventListener('change', function () { setGfxMode($('s-gfx').value); syncSettingsUI(); });
   $('s-sens').addEventListener('input', function () { setSens(parseFloat($('s-sens').value) || 1); });
   $('s-test').addEventListener('click', function () { audio(); applyAudio(); shotSound('rifle', 0.45); setTimeout(function () { tone(1200, 0.05, 0.18, 'square'); }, 250); });
   $('s-edit').addEventListener('click', function () { if (!joined) return; closeSettings(); setEdit(true); });
@@ -3282,7 +3330,7 @@
     g.restore();
   }
   var miniT = 0;
-  setInterval(function () { guard('mini', miniDraw); }, 100);
+  setInterval(function () { if (!document.hidden) guard('mini', miniDraw); }, 150);
   function toggleBigMap() {
     bigMap = !bigMap;
     document.body.classList.toggle('bigmap', bigMap);

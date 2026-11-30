@@ -184,3 +184,10 @@ Giroskop artıq `deviceorientation` ilə telefonun baxış istiqamətini (ekrand
 
 ## Telefon: silah dəyişmək
 Sağ tərəfdə (FIRLAT düyməsinin altında) böyük **SİLAH DƏYİŞ** düyməsi var: hər toxunuşda növbəti slotdakı silaha keçir. Yuxarı ortadakı 1/2/3 yazılarına toxunmaq da işləyir. Düymənin yerini Ayarlar → düymələri dəyiş bölməsindən sürüşdürə bilərsən.
+
+## Donma (görünüşü pisləşdirmədən)
+- Qrafika standart olaraq **Yüksək**dir (kölgələr, kənar hamarlaşdırma və ekran həlli əvvəlki kimi).
+- Kölgə xəritəsi hər kadr yox, hər 2-ci kadrda (və ya oyunçu 2 m yerini dəyişəndə) yenilənir: gözlə fərq görünmür, GPU yükü azalır.
+- Açıq dünyanın birləşdirilmiş hissələri 110 m-dən 48 m-ə kiçildildi: görünməyən və kölgə qutusundan kənar hissələr tam çəkilmir.
+- Statik dünya obyektlərinin matrisləri hər kadr yenidən hesablanmır.
+- İstəyə bağlı: Ayarlar → Qrafika keyfiyyəti → "Avtomatik" donanda keyfiyyəti özü aşağı salır; "Orta/Aşağı" əl ilə seçilir.

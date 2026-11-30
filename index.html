@@ -416,6 +416,10 @@ body.editing .sel { outline: 3px solid var(--amber) !important; background-color
       <input type="range" id="s-gsens" min="0.3" max="3" step="0.05">
       <label class="chk"><input type="checkbox" id="s-ginvx"><span>Giroskop: sağ-sol tərsinə</span></label>
       <label class="chk"><input type="checkbox" id="s-ginvy"><span>Giroskop: yuxarı-aşağı tərsinə</span></label>
+      <h3>Qrafika</h3>
+      <label for="s-gfx">Qrafika keyfiyyəti</label>
+      <select id="s-gfx"><option value="0">Yüksək (standart)</option><option value="auto">Avtomatik (donarsa aşağı salır)</option><option value="1">Orta (kölgəsiz)</option><option value="2">Aşağı</option><option value="3">Ən aşağı (ən sürətli)</option></select>
+      <p class="hint" id="s-gfx-hint"></p>
       <h3>Telefon düymələri</h3>
       <button class="alt" id="s-edit" type="button">Düymələrin yerini və ölçüsünü dəyiş</button>
       <p class="hint" id="s-edit-hint"></p>
