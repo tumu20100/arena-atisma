@@ -8,7 +8,7 @@
   };
   var clamp = S.clamp;
   var settings = { sound: true, volume: 0.8, shots: true, steps: true, hits: true, autorun: true, sens: 1,
-    asens: 1, ysens: 1, tsens: 1, accel: 0.35, raw: true, gyro: false, gsens: 1, ginvx: false, ginvy: false, gfxm: '0' };
+    asens: 1, ysens: 1, tsens: 1, accel: 0.35, raw: true, gyro: false, gsens: 1, ginvx: false, ginvy: false, gfxm: '0', voice: true };
   (function loadSettings() {
     try {
       var raw = store.get('arena-settings', null);
@@ -26,7 +26,7 @@
   var pendX = 0, pendY = 0; // toxunma ilə baxış: yumşaldılmış növbə
   var IS_TOUCH = false;
   try { IS_TOUCH = (('ontouchstart' in window) || navigator.maxTouchPoints > 0) && !!window.matchMedia && window.matchMedia('(pointer: coarse)').matches; } catch (e) {}
-  var MODE_NAMES = { ffa: 'Hamı hamıya qarşı', tdm: 'Komanda döyüşü', coop: 'Birgə: botlara qarşı', zombie: 'Zombi salqını' };
+  var MODE_NAMES = { ffa: 'Hamı hamıya qarşı', tdm: 'Komanda döyüşü', coop: 'Birgə: botlara qarşı', zombie: 'Zombi salqını', br: 'Battle Royale' };
   var TEAM_NAMES = { red: 'Qırmızı', blue: 'Mavi' };
 
   if (typeof THREE === 'undefined') {
@@ -662,9 +662,10 @@
     me.hl = m.hl | 0; me.helmet = m.hm || 0; me.al = m.al | 0; me.armor = m.am || 0;
     me.gr = m.gr | 0; me.sm = m.sm | 0; me.sc = !!m.sc; me.su = !!m.su;
     if (m.hp != null) me.hp = m.hp;
+    if (m.pp) me.pap = m.pp;
   }
-  me.perks = { dmg: 0, mag: 0, reload: 0, regen: 0 }; me.pts = 0;
-  function magOf(id) { return Math.round(W[id].mag * (1 + 0.4 * me.perks.mag)); }
+  me.perks = { dmg: 0, mag: 0, reload: 0, regen: 0 }; me.pts = 0; me.pap = {};
+  function magOf(id) { return Math.round(W[id].mag * (1 + 0.4 * me.perks.mag) * (attOf() === 'mag' ? 1.4 : 1) * (me.pap && me.pap[id] ? 1.3 : 1)); }
   function refill() { me.ammo = ORDER.map(function (id) { return magOf(id); }); me.reloading = false; }
   refill();
 
@@ -1283,13 +1284,12 @@
     if (!bot) { add(AV.hand, AVM.skin, 0.2, -0.12, -0.52, aim); add(AV.hand, AVM.skin, -0.2, -0.15, -0.55, aim); }
     var gun = new THREE.Group();
     gun.position.set(0.12, -0.14, -0.42);
-    add(AV.gunBody, AVM.gear, 0, 0, 0, gun);
-    add(AV.gunBarrel, AVM.gear, 0, 0.01, -0.42, gun);
+    var gunParts = [add(AV.gunBody, AVM.gear, 0, 0, 0, gun), add(AV.gunBarrel, AVM.gear, 0, 0.01, -0.42, gun)];
     aim.add(gun);
     g.add(aim);
     scene.add(g);
     var r = {
-      id: id, bot: bot, group: g, bodyMat: bodyMat, aim: aim, legL: legL, legR: legR, gun: gun, helmet: helmet,
+      id: id, bot: bot, group: g, bodyMat: bodyMat, aim: aim, legL: legL, legR: legR, gun: gun, gunParts: gunParts, helmet: helmet,
       tag: null, tagKey: '', buf: [], alive: true, diedAt: 0, dyingUntil: 0, seen: 0, walkT: 0, lx: 0, lz: 0, hp: 100,
       crouch: false, cr: 0, hm: 50, wi: RIFLE
     };
@@ -1326,7 +1326,11 @@
     eyeBoss: new THREE.MeshBasicMaterial({ color: 0xff2a1a }),
     sack: new THREE.MeshPhongMaterial({ color: 0x7bd62f, emissive: 0x2a5a10, specular: 0xffffff, shininess: 60 }),
     boss: ph(0x6b4a3a, 0x201510, 10, { map: tZomb }),
-    bone: ph(0xd8d2bc, 0x444444, 20)
+    bone: ph(0xd8d2bc, 0x444444, 20),
+    bomb: ph(0xd96a2a, 0x331100, 18, { map: tZomb }),
+    bombSack: new THREE.MeshPhongMaterial({ color: 0xff3a1a, emissive: 0xaa2200, specular: 0xffffff, shininess: 80 }),
+    toxic: ph(0x9fd44a, 0x1a3a05, 10, { map: tZomb }),
+    toxSack: new THREE.MeshPhongMaterial({ color: 0x66ff33, emissive: 0x1f8a0a, specular: 0xffffff, shininess: 90 })
   };
   var ZG = {
     leg: new THREE.BoxGeometry(0.22, 0.7, 0.26), torso: new THREE.BoxGeometry(0.5, 0.66, 0.3),
@@ -1338,10 +1342,10 @@
   function makeZombie(id, zt) {
     var g = new THREE.Group(), zi = new THREE.Group();
     g.add(zi);
-    var scale = [1, 0.94, 1.3, 1, 1.75][zt] || 1;
+    var scale = [1, 0.94, 1.3, 1, 1.75, 1.08, 1.12][zt] || 1;
     var wide = zt === 2 ? 1.35 : zt === 4 ? 1.25 : 1;
     zi.scale.set(scale * wide, scale, scale * wide);
-    var skin = zt === 4 ? ZM.boss : ZM.skin;
+    var skin = zt === 4 ? ZM.boss : zt === 5 ? ZM.bomb : zt === 6 ? ZM.toxic : ZM.skin;
     var cast = zt === 4;
     function add(geo, mat, x, y, z, parent) {
       var m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = cast; (parent || zi).add(m); return m;
@@ -1363,6 +1367,15 @@
     aL.rotation.x = 0.1; aR.rotation.x = 0.1;
     if (zt === 2) { add(ZG.torso, ZM.rags, 0, 1.18, 0.0).scale.set(1.15, 0.9, 1.2); }
     if (zt === 3) { var sk = add(ZG.sack, ZM.sack, 0, 1.12, -0.2); sk.scale.set(1, 1.2, 1); add(ZG.sack, ZM.sack, 0.1, 1.5, 0.05).scale.setScalar(0.5); }
+    if (zt === 5) {
+      for (var bk = 0; bk < 3; bk++) { var st = add(ZG.torso, ZM.bombSack, (bk - 1) * 0.16, 1.12, -0.19); st.scale.set(0.3, 0.55, 0.4); }
+      var bs = add(ZG.sack, ZM.bombSack, 0, 1.4, -0.2); bs.scale.set(0.9, 0.9, 0.9);
+    }
+    if (zt === 6) {
+      var ts = add(ZG.sack, ZM.toxSack, 0, 1.1, -0.22); ts.scale.set(1.5, 1.4, 1.3);
+      add(ZG.sack, ZM.toxSack, 0.16, 1.55, 0.05).scale.setScalar(0.6);
+      add(ZG.sack, ZM.toxSack, -0.15, 0.8, -0.2).scale.setScalar(0.55);
+    }
     if (zt === 4) {
       for (var k = 0; k < 5; k++) { var sp = add(ZG.spike, ZM.bone, (k - 2) * 0.12, 1.5 + (k % 2) * 0.05, 0.2); sp.rotation.x = -0.5; }
       add(ZG.spike, ZM.bone, -0.2, 1.88, 0).rotation.z = 0.5; add(ZG.spike, ZM.bone, 0.2, 1.88, 0).rotation.z = -0.5;
@@ -1391,7 +1404,7 @@
       r.nextGroan = now + 2500 + Math.random() * 4500;
       if (d < 28 && now - lastGroan > 350) {
         lastGroan = now;
-        var base = r.zt === 4 ? 38 : r.zt === 2 ? 52 : r.zt === 1 ? 110 : 70 + Math.random() * 25;
+        var base = r.zt === 4 ? 38 : r.zt === 2 ? 52 : r.zt === 1 ? 110 : r.zt === 5 ? 140 : r.zt === 6 ? 60 : 70 + Math.random() * 25;
         tone(base, r.zt === 4 ? 1.1 : 0.6, clamp(1 - d / 28, 0, 1) * (r.zt === 4 ? 0.4 : 0.2), 'sawtooth');
       }
     }
@@ -1399,6 +1412,7 @@
   function refreshLook(r) {
     if (r.zt != null) return;
     r.bodyMat.color.copy(entityColor(r.id, r.bot));
+    if (!r.bot) { var rro = roster.get(r.id); applyRemoteSkin(r, (rro && rro.sk) || 'default'); }
     var name = r.bot ? 'Bot' : nameOf(r.id);
     var col = '#ffffff';
     if (mode === 'tdm' && !r.bot) { var ro = roster.get(r.id); col = ro && ro.team === 'red' ? '#ff8d92' : '#8db5ff'; }
@@ -1673,6 +1687,8 @@
     { k: 'mag', name: 'Böyük məqazin', desc: 'Məqazin +40%', prices: [200, 350] },
     { k: 'reload', name: 'Sürətli doldurma', desc: 'Doldurma 25% sürətli', prices: [150, 250] },
     { k: 'regen', name: 'Regenerasiya', desc: '5 san zədəsiz qalsan +2 can/san', prices: [200] },
+    { k: 'mystery', name: 'Sirli qutu', desc: 'Təsadüfi silah (slot doludursa əlindəkini əvəz edir)', price: 950 },
+    { k: 'pap', name: 'Silah təkmilləşdirmə ★', desc: 'Əlindəki silah: zədə +60%, məqazin +30%', price: 2500 },
     { k: 'grenade', name: 'Qumbara', desc: '+2 qumbara', price: 60 },
     { k: 'medkit', name: 'Tibbi çanta', desc: 'Canı 100-ə qaldırır', price: 120 },
     { k: 'helmet2', name: 'Kask 2', desc: '2-ci səviyyə kask', price: 250 },
@@ -1765,7 +1781,7 @@
     var w = W[ORDER[me.wi]];
     var armed = !!me.own[me.wi];
     var isLoot = !!(S.map && S.map.loot), nOwn = me.own.filter(Boolean).length;
-    setText('wname', armed ? w.name + (isLoot ? '  ·  ' + nOwn + '/' + S.MAX_SLOTS + '  ·  Q: at' : '') : 'SİLAHSIZ');
+    setText('wname', armed ? w.name + (me.pap && me.pap[w.id] ? ' ★' : '') + (isLoot ? '  ·  ' + nOwn + '/' + S.MAX_SLOTS + '  ·  Q: at' : '') : 'SİLAHSIZ');
     var ammo = me.ammo[me.wi];
     setHTML('ammo', !armed ? '<small>Evlərdən silah tap</small>' : me.reloading ? 'DOLDURULUR' : ammo + '<small> / ' + magOf(w.id) + '</small>');
     $('ammo').classList.toggle('low', armed && !me.reloading && ammo <= Math.ceil(magOf(w.id) * 0.25));
@@ -1804,6 +1820,15 @@
     if (mode === 'tdm') {
       setHTML('scoreline', '<span class="r">QIRMIZI ' + (meta.r | 0) + '</span> &nbsp;·&nbsp; <span class="b">' + (meta.b | 0) + ' MAVİ</span>');
       setText('subline', 'Komandan: ' + (TEAM_NAMES[myTeam] || '') + ' · hədəf 30');
+    } else if (mode === 'br') {
+      var bm = meta.br;
+      if (!bm) { setText('scoreline', 'BATTLE ROYALE'); setText('subline', ''); }
+      else if (bm[0] === 0) { setText('scoreline', 'MATÇ ' + bm[1] + ' s-ə BAŞLAYIR'); setText('subline', 'Silah axtar · sağ qalan: ' + bm[8] + ' · bu müddətdə zərər yoxdur'); }
+      else {
+        var out = joined && me.alive && Math.hypot(me.x - bm[2], me.z - bm[3]) > bm[4];
+        setText('scoreline', 'SAĞ QALAN: ' + bm[8] + ' · ZONA ' + bm[9]);
+        setText('subline', out ? '⚠ ZONADAN KƏNARDASAN! İçəri qaç' : bm[0] === 1 ? 'Zona ' + bm[1] + ' s-dən sonra daralır' : 'Zona daralır… ' + bm[1] + ' s');
+      }
     } else if (mode === 'zombie') {
       setText('scoreline', 'MƏRHƏLƏ ' + (meta.wv | 0) + ' / 10');
       setText('subline', meta.bots > 0 ? 'Qalan zombilər: ' + meta.bots : meta.wv >= 10 ? 'Son zombi!' : 'Növbəti mərhələ hazırlaşır, silah axtar');
@@ -2047,7 +2072,26 @@
     });
   }
 
-  var booms = [], smokes = [];
+  var booms = [], smokes = [], clouds = [];
+  var cloudMat = new THREE.MeshBasicMaterial({ color: 0x66ff33, transparent: true, opacity: 0.22, depthWrite: false, fog: false });
+  var cloudGeo = new THREE.SphereGeometry(1, 14, 10);
+  function addCloud(x, z, r, ms) {
+    var m = new THREE.Mesh(cloudGeo, cloudMat.clone());
+    m.position.set(x, r * 0.35, z); m.scale.set(r, r * 0.7, r);
+    scene.add(m);
+    clouds.push({ m: m, r: r, t0: performance.now(), ms: ms, x: x, z: z });
+  }
+  function clearClouds() { clouds.forEach(function (c) { scene.remove(c.m); }); clouds.length = 0; }
+  function updateClouds(now) {
+    for (var i = clouds.length - 1; i >= 0; i--) {
+      var c = clouds[i], p = (now - c.t0) / c.ms;
+      if (p >= 1) { scene.remove(c.m); clouds.splice(i, 1); continue; }
+      c.m.material.opacity = (0.12 + 0.1 * Math.sin(now * 0.006)) * (p > 0.8 ? (1 - p) / 0.2 : 1);
+      var s = 1 + 0.05 * Math.sin(now * 0.004);
+      c.m.scale.set(c.r * s, c.r * 0.7, c.r * s);
+      if (joined && me.alive && Math.hypot(me.x - c.x, me.z - c.z) < c.r && now - (c.coughAt || 0) > 1000) { c.coughAt = now; tone(120, 0.12, 0.12, 'sawtooth'); }
+    }
+  }
   var gBoom = new THREE.SphereGeometry(1, 14, 10);
   var smokeTex = softTex('rgba(205,210,214,1)', 'rgba(205,210,214,0)');
   function throwNade(kind) {
@@ -2096,6 +2140,8 @@
     shotSound('pistol', 0.12);
   }
   function updateEffects2(now) {
+    updateClouds(now);
+    updatePingMarks(now);
     for (var i = booms.length - 1; i >= 0; i--) {
       var b = booms[i], p = (now - b.t0) / 450;
       if (p >= 1) { scene.remove(b.m); b.mat.dispose(); booms.splice(i, 1); continue; }
@@ -2306,6 +2352,7 @@
     snap: function (m) {
       var now = performance.now();
       meta = m.m;
+      updateZone();
       var seen = {}, bossSeen = false;
       for (var i = 0; i < m.p.length; i++) {
         var e = m.p[i], id = e[0];
@@ -2393,10 +2440,15 @@
       tone(110, 0.18, 0.3, 'sawtooth');
     },
     kill: function (m) {
-      var wname = (W[m.w] && W[m.w].name) || (m.w === 'grenade' ? 'Qumbara' : m.w === 'car' ? 'Maşın' : m.w === 'zombie' ? 'Dişlədi' : '');
+      var wname = (W[m.w] && W[m.w].name) || (m.w === 'grenade' ? 'Qumbara' : m.w === 'car' ? 'Maşın' : m.w === 'zombie' ? 'Dişlədi' : m.w === 'zone' ? 'Zona' : '');
       var text = nameOf(m.k) + '  [' + wname + (m.head ? ' ◎' : '') + ']  ' + nameOf(m.v);
       addFeed(text, (m.k === me.id || m.v === me.id) ? 'me' : '');
       var r = remotes.get(m.v);
+      if (m.k === me.id && m.v !== me.id) {
+        if (r && r.zt != null) { progStat('zkills'); grantXP(r.zt === 4 ? 50 : 4, 'zombi'); }
+        else { progStat('kills'); grantXP(10 + (m.head ? 5 : 0), m.head ? 'baş atışı' : 'öldürmə'); if (m.head) progStat('heads'); }
+        if (r && r.zt != null && m.head) progStat('heads');
+      }
       if (r) {
         if (r.zt != null && r.alive) zdie(Math.hypot(r.group.position.x - camera.position.x, r.group.position.z - camera.position.z), r.zt);
         var tn = performance.now();
@@ -2408,11 +2460,12 @@
         me.fireHeld = false; me.ads = false;
         document.body.classList.remove('ads', 'scoped');
         car.id = 0;
-        if (!ended) showMsg('Öldün', mode === 'zombie' ? 'Dostun səni qaldıra bilər, yoxsa növbəti mərhələdə canlanacaqsan' : mode === 'coop' ? 'Növbəti dalğada canlanacaqsan' : 'Tezliklə canlanacaqsan');
+        if (!ended) showMsg('Öldün', mode === 'zombie' ? 'Dostun səni qaldıra bilər, yoxsa növbəti mərhələdə canlanacaqsan' : mode === 'coop' ? 'Növbəti dalğada canlanacaqsan' : mode === 'br' ? 'Eliminasiya olundun. Matç bitəndə yenisi başlayır' : 'Tezliklə canlanacaqsan');
         setTimeout(openLoadout, 1300);
       }
     },
     wave: function (m) {
+      if (m.z) { progStat('wavemax', m.n); grantXP(10 + 5 * m.n, 'mərhələ ' + m.n); }
       if (m.z) {
         showMsg('MƏRHƏLƏ ' + m.n + ' / ' + (m.max || 10), m.boss ? 'DİQQƏT: BOSS gəlir! · ' + m.bots + ' zombi' : m.bots + ' zombi gəlir', 4000);
         tone(70, 1.0, 0.35, 'sawtooth'); setTimeout(function () { tone(55, 1.2, 0.3, 'sawtooth'); }, 400);
@@ -2421,6 +2474,7 @@
         tone(220, 0.4, 0.25, 'sawtooth');
       }
     },
+    brdead: function (m) { if (m.place <= 3) progStat('brtop3'); grantXP(Math.max(0, 60 - m.place * 6), 'yer #' + m.place, true); showMsg('Eliminasiya: #' + m.place + ' yer', 'Öldürmələr: ' + (m.k | 0) + ' · matç bitəndə yenisi başlayır', 6000); },
     pts: function (m) { me.pts = m.v | 0; if (m.perks) me.perks = m.perks; renderShop(); },
     grave: function (m) { if (m.a) addGrave(m); else removeGrave(m.id); },
     rev: function (m) { revBar = m.p; revBarUntil = performance.now() + 600; },
@@ -2462,16 +2516,25 @@
       me.x = m.x; me.z = m.z; me.y = 0; me.seq = m.seq; me.vx = me.vz = 0; me.yaw = car.yaw;
     },
     boom: function (m) { addBoom(m.p, performance.now()); },
+    cloud: function (m) { addCloud(m.x, m.z, m.r, m.ms); },
+    ping: function (m) { addPingMark(m); addFeed(nameOf(m.id) + ': ' + PINGS[m.k].t, 'chat'); pingSound(m.k, m.id !== me.id); },
     smoke: function (m) { addSmoke(m.p, m.ms, performance.now()); },
     msg: function (m) { showMsg(m.text, '', 3500); },
     end: function (m) {
       ended = true;
+      progStat('matches'); grantXP(20, 'matç', true);
+      var t = String(m.text || ''), nm = ($('name').value || '').trim();
+      var won = false;
+      if (mode === 'ffa' || mode === 'br') won = t.indexOf(': ' + nm) >= 0 && /qalib/i.test(t);
+      else if (mode === 'tdm') won = (myTeam === 'red' && t.indexOf('Qırmızı') >= 0) || (myTeam === 'blue' && t.indexOf('Mavi') >= 0);
+      else if (mode === 'zombie' || mode === 'coop') won = /^QALİB/.test(t);
+      if (won) { progStat('wins'); grantXP(100, 'qələbə'); if (mode === 'br') progStat('brtop3'); }
       showMsg(m.text, 'Yeni oyun ' + Math.round(m.ms / 1000) + ' saniyəyə başlayır');
       updateBoardVisibility();
     },
     reset: function () {
       ended = false;
-      me.pts = 0; me.perks = { dmg: 0, mag: 0, reload: 0, regen: 0 }; clearGraves(); renderShop();
+      me.pts = 0; me.pap = {}; me.perks = { dmg: 0, mag: 0, reload: 0, regen: 0 }; clearGraves(); clearClouds(); renderShop();
       clearMsg();
       updateBoardVisibility();
       addFeed('Yeni oyun başladı');
@@ -2482,7 +2545,7 @@
   function connect(name, room, modeSel, mapSel) {
     var proto = location.protocol === 'https:' ? 'wss' : 'ws';
     ws = new WebSocket(proto + '://' + location.host + '/ws');
-    ws.onopen = function () { send({ t: 'join', name: name, room: room, mode: modeSel, map: mapSel }); };
+    ws.onopen = function () { send({ t: 'join', name: name, room: room, mode: modeSel, map: mapSel, sk: PROG ? PROG.skin : 'default', att: attOf() }); };
     ws.onmessage = function (e) {
       var m;
       try { m = JSON.parse(e.data); } catch (_) { return; }
@@ -2672,6 +2735,12 @@
     // Ctrl ilə birlikdə basılan düymələr brauzer əmri kimi işləməsin
     if (e.ctrlKey && (e.code.indexOf('Key') === 0 || e.code.indexOf('Digit') === 0)) e.preventDefault();
     if (e.repeat && e.code !== 'Space') return;
+    if (pingOpen) {
+      var pi = e.code.indexOf('Digit') === 0 ? parseInt(e.code.slice(5), 10) - 1 : -1;
+      if (pi >= 0 && pi < PINGS.length) sendPing(pi); else if (e.code === 'KeyV' || e.code === 'Escape') closePingWheel();
+      e.preventDefault(); return;
+    }
+    if (e.code === 'KeyV') { openPingWheel(); e.preventDefault(); return; }
     keys[e.code] = true;
     if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
     if (e.code === 'Tab') { boardHeld = true; updateBoardVisibility(); }
@@ -2730,7 +2799,7 @@
     send({ t: 'shoot', w: w.id, ads: me.ads ? 1 : 0, lag: 110, dx: -Math.sin(me.yaw) * cp, dy: Math.sin(me.pitch), dz: -Math.cos(me.yaw) * cp });
     shotSound(w.id, me.su ? 0.12 : 0.45);
     ejectShell(w.id, camera.position, me.yaw, true);
-    me.pitch = clamp(me.pitch + w.recoil * (me.ads ? 0.5 : 1), -1.5, 1.5);
+    me.pitch = clamp(me.pitch + w.recoil * (me.ads ? 0.5 : 1) * (attOf() === "grip" ? 0.7 : 1), -1.5, 1.5);
     me.yaw += (Math.random() - 0.5) * w.recoil * 0.25;
     me.kick = Math.min(0.12, me.kick + (w.recoil > 0.05 ? 0.1 : 0.04));
     flashUntil = now + (me.su ? 0 : 50);
@@ -2879,11 +2948,14 @@
       } else if (me.alive) {
         camera.position.set(me.x, me.y + me.eye + bob, me.z);
         camera.rotation.set(me.pitch + sh, me.yaw, sh, 'YXZ');
+      } else if (specActive(now) && specCamera(now)) {
+        if (!specShown) { specShown = true; $('specbar').hidden = false; }
       } else {
         var p = clamp((now - me.deadT) / 400, 0, 1);
         camera.position.set(me.x, me.y + S.EYE - p * 1.1, me.z);
         camera.rotation.set(me.pitch, me.yaw, p * 0.7, 'YXZ');
       }
+      if (specShown && (me.alive || !specActive(now))) { specShown = false; $('specbar').hidden = true; }
 
       // birinci şəxs silahı
       me.kick = Math.max(0, me.kick - dt * 0.6);
@@ -3019,6 +3091,7 @@
     btn('tl', function () { toggleFlash(); });
     btn('tq', function () { dropWeapon(); });
     btn('tw', function () { cycleSlot(1); });
+    btn('tp', function () { if (pingOpen) closePingWheel(); else openPingWheel(); });
     btn('tg', function () { throwRandom(); });
     btn('tr', function () { startReload(performance.now()); });
     btn('tb', function () { boardHeld = true; updateBoardVisibility(); }, function () { boardHeld = false; updateBoardVisibility(); });
@@ -3046,8 +3119,8 @@
   initTouch();
 
   /* ======================= Ayarlar və düymə düzənləyicisi ======================= */
-  var CTL_IDS = ['js', 'tf', 'tj', 'ta', 'tr', 'tcr', 'ts', 'tb', 'tg', 'te', 'tq', 'tm', 'tl', 'tw'];
-  var CTL_NAMES = { js: 'Joystik', tf: 'Atəş', tj: 'Tullan', ta: 'Nişan', tr: 'Doldur', tcr: 'Əyil', ts: 'Qaç', tb: 'Cədvəl', tg: 'Fırlat', te: 'Maşın', tq: 'Silah at', tm: 'Mağaza', tl: 'Fənər', tw: 'Silah dəyiş' };
+  var CTL_IDS = ['js', 'tf', 'tj', 'ta', 'tr', 'tcr', 'ts', 'tb', 'tg', 'te', 'tq', 'tm', 'tl', 'tw', 'tp'];
+  var CTL_NAMES = { js: 'Joystik', tf: 'Atəş', tj: 'Tullan', ta: 'Nişan', tr: 'Doldur', tcr: 'Əyil', ts: 'Qaç', tb: 'Cədvəl', tg: 'Fırlat', te: 'Maşın', tq: 'Silah at', tm: 'Mağaza', tl: 'Fənər', tw: 'Silah dəyiş', tp: 'Çat' };
   var layout = {};
   try {
     var lraw = JSON.parse(store.get('arena-layout', '{}'));
@@ -3237,6 +3310,7 @@
     $('s-steps').checked = settings.steps;
     $('s-hits').checked = settings.hits;
     $('s-autorun').checked = settings.autorun;
+    $('s-voice').checked = settings.voice !== false;
     $('s-sens').value = settings.sens;
     [['s-asens', 'asens'], ['s-ysens', 'ysens'], ['s-tsens', 'tsens'], ['s-accel', 'accel'], ['s-gsens', 'gsens']].forEach(function (p) { $(p[0]).value = settings[p[1]]; });
     [['s-raw', 'raw'], ['s-gyro', 'gyro'], ['s-ginvx', 'ginvx'], ['s-ginvy', 'ginvy']].forEach(function (p) { $(p[0]).checked = settings[p[1]]; });
@@ -3249,7 +3323,7 @@
   }
   function openSettings() { syncSettingsUI(); $('settings').hidden = false; }
   function closeSettings() { $('settings').hidden = true; }
-  [['s-sound', 'sound'], ['s-shots', 'shots'], ['s-steps', 'steps'], ['s-hits', 'hits'], ['s-autorun', 'autorun']].forEach(function (pair) {
+  [['s-sound', 'sound'], ['s-shots', 'shots'], ['s-steps', 'steps'], ['s-hits', 'hits'], ['s-autorun', 'autorun'], ['s-voice', 'voice']].forEach(function (pair) {
     $(pair[0]).addEventListener('change', function () {
       settings[pair[1]] = $(pair[0]).checked;
       if (pair[1] === 'autorun' && !settings.autorun) { auto.on = false; auto.fwdT = 0; }
@@ -3279,6 +3353,409 @@
   $('s-sens').addEventListener('input', function () { setSens(parseFloat($('s-sens').value) || 1); });
   $('s-test').addEventListener('click', function () { audio(); applyAudio(); shotSound('rifle', 0.45); setTimeout(function () { tone(1200, 0.05, 0.18, 'square'); }, 250); });
   $('s-edit').addEventListener('click', function () { if (!joined) return; closeSettings(); setEdit(true); });
+
+
+  /* ======================= Battle Royale zonası ======================= */
+  var zoneMesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 220, 72, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xff3030, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false, fog: false }));
+  zoneMesh.position.y = 110; zoneMesh.frustumCulled = false; zoneMesh.visible = false;
+  scene.add(zoneMesh);
+  function updateZone() {
+    var b = meta && meta.br;
+    zoneMesh.visible = mode === 'br' && !!b;
+    if (!b) return;
+    zoneMesh.position.x = b[2]; zoneMesh.position.z = b[3];
+    zoneMesh.scale.set(Math.max(1, b[4]), 1, Math.max(1, b[4]));
+  }
+
+
+
+  /* ======================= Səs çatı (ping) ======================= */
+  var PINGS = [
+    { t: 'Bura get', c: '#4ea3ff', f: [520, 700], say: 'Bura gəl' },
+    { t: 'Diqqət, düşmən!', c: '#ff4a4a', f: [900, 620, 900], say: 'Diqqət, düşmən' },
+    { t: 'Kömək lazım!', c: '#ffb703', f: [440, 440, 660], say: 'Kömək lazım' },
+    { t: 'Silah burada', c: '#7ddc6a', f: [660, 880], say: 'Burada silah var' },
+    { t: 'Təhlükə!', c: '#ff7a1a', f: [300, 300, 300], say: 'Təhlükə' },
+    { t: 'Təşəkkürlər', c: '#d9a6ff', f: [700, 900], say: 'Təşəkkür' }
+  ];
+  var pingMarks = new Map(), pingOpen = false, pingLast = 0;
+  function pingCamPoint() {
+    var d = new THREE.Vector3(); camera.getWorldDirection(d);
+    var ox = camera.position.x, oy = camera.position.y, oz = camera.position.z, maxd = 180;
+    var wall = S.castWorld(ox, oy, oz, d.x, d.y, d.z, maxd, curMap || S.MAPS.arena);
+    var t = Math.min(wall, maxd);
+    if (wall >= maxd && d.y < -0.02) t = Math.min(maxd, -oy / d.y);
+    else if (wall >= maxd) t = 40;
+    return [ox + d.x * t, oy + d.y * t, oz + d.z * t];
+  }
+  function openPingWheel() {
+    if (!joined || !me.alive) return;
+    pingOpen = true;
+    var h2 = '<h3>Çat / işarə</h3>';
+    PINGS.forEach(function (p, i) { h2 += '<button type="button" data-i="' + i + '" style="border-color:' + p.c + '"><b>' + (i + 1) + '</b> ' + p.t + '</button>'; });
+    $('pingw').innerHTML = h2 + '<small>Rəqəm düyməsi və ya toxun · V/Esc: bağla</small>';
+    $('pingw').hidden = false;
+  }
+  function closePingWheel() { pingOpen = false; $('pingw').hidden = true; }
+  function sendPing(i) {
+    closePingWheel();
+    var now = performance.now();
+    if (now - pingLast < 1200 || !PINGS[i] || !joined || !me.alive) return;
+    if (mode === 'ffa' || mode === 'br') { toast('Çat yalnız komanda və birgə rejimlərdədir'); return; }
+    pingLast = now;
+    var pt = i === 5 ? [me.x, me.y, me.z] : pingCamPoint();
+    send({ t: 'ping', k: i, x: pt[0], y: pt[1], z: pt[2] });
+  }
+  function pingLabelTex(text, color) {
+    var cv = document.createElement('canvas'); cv.width = 256; cv.height = 96;
+    var g = cv.getContext('2d');
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '700 30px Rajdhani, Segoe UI, sans-serif';
+    g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,.8)'; g.fillStyle = color;
+    g.strokeText(text, 128, 30); g.fillText(text, 128, 30);
+    return new THREE.CanvasTexture(cv);
+  }
+  function addPingMark(m) {
+    var def = PINGS[m.k]; if (!def) return;
+    var old = pingMarks.get(m.id); if (old) removePingMark(m.id);
+    var col = parseInt(def.c.slice(1), 16), by = nameOf(m.id);
+    var grp = new THREE.Group();
+    grp.position.set(m.x, m.y, m.z);
+    var beam = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 14, 6, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.55, depthWrite: false, fog: false }));
+    beam.position.y = 7; grp.add(beam);
+    var ring = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.06, 20, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.8, depthWrite: false, fog: false, side: THREE.DoubleSide }));
+    ring.position.y = 0.05; grp.add(ring);
+    var tex = pingLabelTex(by + ': ' + def.t, def.c);
+    var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, fog: false }));
+    sp.scale.set(3.2, 1.2, 1); sp.position.y = 2.2; sp.renderOrder = 50;
+    grp.add(sp);
+    scene.add(grp);
+    pingMarks.set(m.id, { g: grp, ring: ring, sp: sp, until: performance.now() + 9000, x: m.x, z: m.z, c: def.c, k: m.k });
+  }
+  function removePingMark(id) {
+    var p = pingMarks.get(id); if (!p) return;
+    scene.remove(p.g); p.sp.material.map.dispose(); p.sp.material.dispose();
+    pingMarks.delete(id);
+  }
+  function updatePingMarks(now) {
+    pingMarks.forEach(function (p, id) {
+      if (now > p.until) { removePingMark(id); return; }
+      var s = 1 + 0.25 * Math.sin(now * 0.008);
+      p.ring.scale.set(s, 1, s);
+      var d = Math.hypot(p.x - camera.position.x, p.z - camera.position.z), k = clamp(d / 18, 0.7, 3.2);
+      p.sp.scale.set(3.2 * k, 1.2 * k, 1);
+    });
+  }
+  function pingSound(k, loud) {
+    if (!settings.sound) return;
+    var a = audio(); if (!a) return;
+    var f = PINGS[k].f;
+    f.forEach(function (fr, i) { setTimeout(function () { tone(fr, 0.11, loud ? 0.22 : 0.12, 'square'); }, i * 120); });
+    if (settings.voice && window.speechSynthesis && loud) {
+      try {
+        var u = new SpeechSynthesisUtterance(PINGS[k].say);
+        u.lang = 'tr-TR'; u.rate = 1.1; u.volume = Math.min(1, settings.volume);
+        window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
+      } catch (e) {}
+    }
+  }
+  $('pingw').addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('button') : null; if (b) sendPing(+b.dataset.i); e.stopPropagation(); });
+  $('pingw').addEventListener('touchstart', function (e) { var b = e.target.closest ? e.target.closest('button') : null; if (b) { e.preventDefault(); sendPing(+b.dataset.i); } e.stopPropagation(); }, { passive: false });
+
+
+  /* ======================= Sürətli oyun, otaq siyahısı, öyrədici, izləmə ======================= */
+  var MODE_LABEL = { ffa: 'Hamı hamıya', tdm: 'Komanda', coop: 'Birgə', br: 'Battle Royale', zombie: 'Zombi' };
+  function loadRooms(cb) {
+    try {
+      fetch('/rooms', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (l) { cb(Array.isArray(l) ? l : []); }, function () { cb(null); });
+    } catch (e) { cb(null); }
+  }
+  function renderRoomList(list) {
+    var el = $('roomlist');
+    if (!el) return;
+    if (list === null) { el.innerHTML = '<small>Siyahı yüklənmədi</small>'; return; }
+    if (!list.length) { el.innerHTML = '<small>Açıq otaq yoxdur. "Sürətli oyun" yenisini açacaq.</small>'; return; }
+    el.innerHTML = list.map(function (r) {
+      return '<button type="button" data-c="' + r.c + '"' + (r.j ? '' : ' disabled') + '><b>' + r.c + '</b> ' + (MODE_LABEL[r.m] || r.m) + ' <em>' + r.n + '/' + r.mx + (r.j ? '' : ' · gedir') + '</em></button>';
+    }).join('');
+  }
+  function refreshRooms() { if (!$('lobby').hidden) loadRooms(renderRoomList); }
+  setInterval(refreshRooms, 6000);
+  setTimeout(refreshRooms, 300);
+  $('roomlist').addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('button') : null;
+    if (!b || b.disabled) return;
+    $('room').value = b.dataset.c;
+    $('go').click();
+  });
+  $('quick').addEventListener('click', function () {
+    var want = $('mode').value;
+    $('quick').disabled = true;
+    loadRooms(function (list) {
+      $('quick').disabled = false;
+      var best = null;
+      (list || []).forEach(function (r) { if (r.j && r.m === want && (!best || r.n > best.n)) best = r; });
+      $('room').value = best ? best.c : '';
+      $('go').click();
+    });
+  });
+  /* öyrədici (ilk dəfə oyuna girəndə) */
+  var TUT_TOUCH = [
+    ['Hərəkət və baxış', 'Solda joystik ilə get. Sağda ekranı sürüşdürüb ətrafa bax. Telefonu üfüqi tut.'],
+    ['Atəş', 'Sağ aşağıda böyük düymə ilə at. NİŞAN düyməsi dürbünə baxır, DOLDUR silahı doldurur. SİLAH DƏYİŞ sıradakı slotu seçir (3 slot).'],
+    ['Silah və əşya', 'Evlərdən və yerdən silah, kask, bədənlik götür (üstünə get). FIRLAT təsadüfi qumbara atır. Zombi rejimində MAĞAZA xalla alış-veriş verir.'],
+    ['Komanda', 'ÇAT düyməsi ilə işarə göndər. Yuxarı soldakı kodu basıb dəvət linkini kopyala və dostuna göndər.']
+  ];
+  var TUT_PC = [
+    ['Hərəkət və baxış', 'W A S D ilə get, siçanla bax, Boşluq tullan, Ctrl sürətli qaç, C əyil.'],
+    ['Atəş', 'Sol klik at, sağ klik nişan al, R doldur. 1/2/3 silah slotları, Q silahı at.'],
+    ['Silah və əşya', 'Üstünə gedərək silah, kask, bədənlik götür. F təsadüfi qumbara atır, E maşın/canlandırma, B (zombi) mağaza, L fənər.'],
+    ['Komanda', 'V ilə çat işarəsi göndər. Yuxarı soldakı kodu klikləyib dəvət linkini kopyala, dostuna göndər. M böyük xəritə.']
+  ];
+  var tutPage = 0, tutDone = null;
+  function showTut(done) {
+    tutDone = done; tutPage = 0; renderTut(); $('tut').hidden = false;
+  }
+  function renderTut() {
+    var pages = IS_TOUCH ? TUT_TOUCH : TUT_PC, p = pages[tutPage];
+    $('tut-title').textContent = p[0];
+    $('tut-text').textContent = p[1];
+    $('tut-step').textContent = (tutPage + 1) + ' / ' + pages.length;
+    $('tut-next').textContent = tutPage === pages.length - 1 ? 'Başla' : 'Növbəti';
+  }
+  function endTut() {
+    $('tut').hidden = true; store.set('arena-tut', '1');
+    var f = tutDone; tutDone = null; if (f) f();
+  }
+  $('tut-next').addEventListener('click', function () { var n = (IS_TOUCH ? TUT_TOUCH : TUT_PC).length; if (tutPage < n - 1) { tutPage++; renderTut(); } else endTut(); });
+  $('tut-skip').addEventListener('click', endTut);
+  $('show-tut').addEventListener('click', function () { $('settings').hidden = true; showTut(null); });
+  /* ölən oyunçu: sağ qalanı izlə */
+  var specId = 0;
+  function specList() {
+    var a = [];
+    remotes.forEach(function (r) { if (r.alive && r.zt == null && r.group) a.push(r); });
+    a.sort(function (x, y) { return (x.bot ? 1 : 0) - (y.bot ? 1 : 0) || x.id - y.id; });
+    return a;
+  }
+  function specActive(now) {
+    return joined && !me.alive && (mode === 'br' || mode === 'zombie' || mode === 'coop') && now - me.deadT > 1200 && specList().length > 0;
+  }
+  function specTarget() {
+    var l = specList(), i;
+    for (i = 0; i < l.length; i++) if (l[i].id === specId) return l[i];
+    specId = l[0] ? l[0].id : 0;
+    return l[0] || null;
+  }
+  function specStep(d) {
+    var l = specList(); if (!l.length) return;
+    var i = 0; for (var k = 0; k < l.length; k++) if (l[k].id === specId) i = k;
+    specId = l[(i + d + l.length) % l.length].id;
+  }
+  function specCamera(now) {
+    var t = specTarget(); if (!t) return false;
+    var g = t.group, yaw = g.rotation.y, back = 3.4;
+    var tx = g.position.x, ty = g.position.y + 1.5, tz = g.position.z;
+    var cx = tx + Math.sin(yaw) * back, cz = tz + Math.cos(yaw) * back, cy = ty + 0.6;
+    camera.position.set(cx, cy, cz);
+    camera.lookAt(tx, ty, tz);
+    $('sp-name').textContent = 'İzləyirsən: ' + nameOf(t.id) + (t.bot ? ' (bot)' : '');
+    return true;
+  }
+  $('sp-prev').addEventListener('click', function (e) { e.stopPropagation(); specStep(-1); });
+  $('sp-next').addEventListener('click', function (e) { e.stopPropagation(); specStep(1); });
+  document.addEventListener('keydown', function (e) {
+    if (!specShown) return;
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') specStep(-1);
+    else if (e.code === 'ArrowRight' || e.code === 'KeyD') specStep(1);
+  });
+  var specShown = false;
+
+  /* ======================= Rütbə, tapşırıqlar, dəri, aksesuar ======================= */
+  var RANKS = [[1, 'Əsgər'], [4, 'Kiçik çavuş'], [8, 'Çavuş'], [12, 'Baş çavuş'], [16, 'Kiçik leytenant'], [20, 'Leytenant'], [25, 'Baş leytenant'], [30, 'Kapitan'], [36, 'Mayor'], [42, 'Polkovnik'], [50, 'General']];
+  var MAX_LEVEL = 60;
+  var SKINS = {
+    default: { name: 'Standart', lvl: 1, m: 0x2d3137, p: 0x23252a, s: 0x9aa0a8, r: 0xffffff },
+    camo: { name: 'Kamuflyaj', lvl: 2, m: 0x4d5b3b, p: 0x3a4630, s: 0x7a8566, r: 0x9aa97a },
+    desert: { name: 'Səhra', lvl: 4, m: 0x9c8458, p: 0x7d6a45, s: 0xcdb98a, r: 0xe0cfa0 },
+    neon: { name: 'Neon', lvl: 8, m: 0x0b1a2a, p: 0x00c8e0, s: 0xff2bd0, r: 0x66fff2 },
+    ice: { name: 'Buz', lvl: 12, m: 0x6e8fb0, p: 0x9ec9ee, s: 0xe8f6ff, r: 0xcfe9ff },
+    blood: { name: 'Qan', lvl: 16, m: 0x4a0b0b, p: 0x8a1010, s: 0xd9a0a0, r: 0xd05050 },
+    gold: { name: 'Qızıl', lvl: 22, m: 0xb8860b, p: 0x8a6508, s: 0xffd24a, r: 0xffe27a },
+    carbon: { name: 'Karbon', lvl: 30, m: 0x0d0d0f, p: 0x141416, s: 0x4a4c52, r: 0xff3a3a }
+  };
+  var ATTS = {
+    none: { name: 'Yoxdur', lvl: 1, d: 'Aksesuarsız' },
+    grip: { name: 'Tutacaq', lvl: 2, d: 'Geri təpmə −30%, sapma −15%' },
+    mag: { name: 'Uzun maqazin', lvl: 5, d: 'Maqazin +40%' },
+    laser: { name: 'Lazer', lvl: 9, d: 'Qucaqdan atəşdə sapma −25%' }
+  };
+  var QPOOL_D = [
+    { id: 'd_kills', t: '10 oyunçu və ya bot öldür', s: 'kills', g: 10, xp: 150 },
+    { id: 'd_head', t: '3 baş atışı et', s: 'heads', g: 3, xp: 150 },
+    { id: 'd_zomb', t: '25 zombi öldür', s: 'zkills', g: 25, xp: 150 },
+    { id: 'd_wave', t: 'Zombi rejimində 4-cü mərhələyə çat', s: 'wavemax', g: 4, xp: 200, max: 1 },
+    { id: 'd_loot', t: '8 əşya topla', s: 'loot', g: 8, xp: 100 },
+    { id: 'd_play', t: '3 matç tamamla', s: 'matches', g: 3, xp: 100 },
+    { id: 'd_top3', t: 'Battle Royale-də ilk 3-ə düş', s: 'brtop3', g: 1, xp: 250 },
+    { id: 'd_car', t: 'Maşına min (3 dəfə)', s: 'drive', g: 3, xp: 80 }
+  ];
+  var QPOOL_W = [
+    { id: 'w_kills', t: '60 oyunçu və ya bot öldür', s: 'kills', g: 60, xp: 600 },
+    { id: 'w_zomb', t: '150 zombi öldür', s: 'zkills', g: 150, xp: 600 },
+    { id: 'w_win', t: '2 matç qazan', s: 'wins', g: 2, xp: 700 },
+    { id: 'w_head', t: '20 baş atışı et', s: 'heads', g: 20, xp: 500 },
+    { id: 'w_wave', t: 'Zombi rejimində 10-cu mərhələyə çat', s: 'wavemax', g: 10, xp: 800, max: 1 },
+    { id: 'w_play', t: '15 matç tamamla', s: 'matches', g: 15, xp: 500 }
+  ];
+  var PROG = null;
+  function hashStr(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  function dayKey() { var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+  function weekKey() { var d = new Date(); var t = new Date(d.getFullYear(), d.getMonth(), d.getDate()); t.setDate(t.getDate() + 4 - (t.getDay() || 7)); var y0 = new Date(t.getFullYear(), 0, 1); return t.getFullYear() + '-W' + Math.ceil(((t - y0) / 86400000 + 1) / 7); }
+  function pickQuests(pool, key, n) {
+    var h = hashStr(key), arr = pool.slice(), out = [];
+    while (out.length < n && arr.length) { h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0; out.push(arr.splice(h % arr.length, 1)[0]); }
+    return out.map(function (q) { return { id: q.id, p: 0, done: false }; });
+  }
+  function qdef(id) { for (var i = 0; i < QPOOL_D.length; i++) if (QPOOL_D[i].id === id) return QPOOL_D[i]; for (var j = 0; j < QPOOL_W.length; j++) if (QPOOL_W[j].id === id) return QPOOL_W[j]; return null; }
+  function progLoad() {
+    var p = null;
+    try { p = JSON.parse(store.get('arena-prog') || 'null'); } catch (e) {}
+    if (!p || typeof p !== 'object') p = {};
+    p.xp = Math.max(0, p.xp | 0);
+    p.skin = SKINS[p.skin] ? p.skin : 'default';
+    p.att = ATTS[p.att] ? p.att : 'none';
+    var dk = dayKey(), wk = weekKey();
+    if (!p.daily || p.daily.key !== dk) p.daily = { key: dk, q: pickQuests(QPOOL_D, 'D' + dk, 3) };
+    if (!p.weekly || p.weekly.key !== wk) p.weekly = { key: wk, q: pickQuests(QPOOL_W, 'W' + wk, 3) };
+    PROG = p;
+  }
+  function progSave() { try { store.set('arena-prog', JSON.stringify(PROG)); } catch (e) {} }
+  function levelOf(xp) {
+    var L = 1, need = 120;
+    while (L < MAX_LEVEL && xp >= need) { xp -= need; L++; need = 120 + 40 * (L - 1); }
+    return { level: L, into: L >= MAX_LEVEL ? 1 : xp, need: L >= MAX_LEVEL ? 1 : need };
+  }
+  function rankName(level) { var n = RANKS[0][1]; for (var i = 0; i < RANKS.length; i++) if (level >= RANKS[i][0]) n = RANKS[i][1]; return n; }
+  function toast(text, cls) {
+    var box = $('toasts');
+    if (!box) return;
+    var d = document.createElement('div');
+    d.className = 'toast ' + (cls || '');
+    d.textContent = text;
+    box.appendChild(d);
+    setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 3600);
+    while (box.children.length > 4) box.removeChild(box.firstChild);
+  }
+  var xpPending = 0, xpTimer = 0;
+  function grantXP(n, why, silent) {
+    if (!PROG || n <= 0) return;
+    var before = levelOf(PROG.xp).level;
+    PROG.xp += n;
+    var after = levelOf(PROG.xp).level;
+    progSave();
+    if (!silent) {
+      xpPending += n;
+      clearTimeout(xpTimer);
+      xpTimer = setTimeout(function () { toast('+' + xpPending + ' XP' + (why ? ' · ' + why : ''), 'xp'); xpPending = 0; }, 700);
+    }
+    if (after > before) {
+      toast('SƏVİYYƏ ' + after + ' · ' + rankName(after), 'lvl');
+      try { tone(660, 0.18, 0.2, 'triangle'); setTimeout(function () { tone(880, 0.25, 0.2, 'triangle'); }, 160); } catch (e) {}
+      var un = [];
+      Object.keys(SKINS).forEach(function (k) { if (SKINS[k].lvl > before && SKINS[k].lvl <= after) un.push('dəri: ' + SKINS[k].name); });
+      Object.keys(ATTS).forEach(function (k) { if (ATTS[k].lvl > before && ATTS[k].lvl <= after) un.push('aksesuar: ' + ATTS[k].name); });
+      if (un.length) toast('Yeni açıldı → ' + un.join(', '), 'lvl');
+    }
+    renderRankLine();
+  }
+  function progStat(name, n) {
+    if (!PROG) return;
+    n = n == null ? 1 : n;
+    [PROG.daily, PROG.weekly].forEach(function (grp) {
+      grp.q.forEach(function (q) {
+        var d = qdef(q.id);
+        if (!d || q.done || d.s !== name) return;
+        q.p = d.max ? Math.max(q.p, n) : q.p + n;
+        if (q.p >= d.g) { q.p = d.g; q.done = true; progSave(); toast('Tapşırıq tamamlandı: ' + d.t + ' (+' + d.xp + ' XP)', 'quest'); grantXP(d.xp, '', true); }
+      });
+    });
+    progSave();
+  }
+  function renderRankLine() {
+    if (!PROG) return;
+    var lv = levelOf(PROG.xp), el = $('rankline');
+    if (!el) return;
+    el.innerHTML = '<b>' + rankName(lv.level) + '</b> · Səviyyə ' + lv.level + '<i><u style="width:' + Math.round(100 * lv.into / lv.need) + '%"></u></i><small>' + (lv.level >= MAX_LEVEL ? 'Maksimum səviyyə' : lv.into + ' / ' + lv.need + ' XP') + '</small>';
+  }
+  /* dəri: baxış modelinin materiallarını rənglə */
+  function applySkin(id) {
+    var s = SKINS[id] || SKINS.default;
+    try { VM.metal.color.setHex(s.m); VM.poly.color.setHex(s.p); VM.steel.color.setHex(s.s); VM.rail.color.setHex(s.r); } catch (e) {}
+  }
+  var remoteSkinMats = {};
+  function remoteSkinMat(id) {
+    var s = SKINS[id];
+    if (!s || id === 'default') return null;
+    return remoteSkinMats[id] || (remoteSkinMats[id] = ph(s.p, s.s, 80));
+  }
+  function applyRemoteSkin(r, id) {
+    if (r.skKey === id || !r.gunParts) return;
+    r.skKey = id;
+    var m = remoteSkinMat(id) || AVM.gear;
+    r.gunParts.forEach(function (p) { p.material = m; });
+  }
+  function attOf() { return PROG ? PROG.att : 'none'; }
+  function renderProg(tab) {
+    var el = $('prog-body');
+    if (!el || !PROG) return;
+    tab = tab || 'q';
+    var h = '', lv = levelOf(PROG.xp);
+    ['q', 's'].forEach(function (t) { });
+    h += '<div class="ptabs"><button type="button" data-t="q" class="' + (tab === 'q' ? 'on' : '') + '">Tapşırıqlar</button><button type="button" data-t="s" class="' + (tab === 's' ? 'on' : '') + '">Dəri və aksesuar</button></div>';
+    if (tab === 'q') {
+      var block = function (title, grp) {
+        var s = '<h3>' + title + '</h3>';
+        grp.q.forEach(function (q) {
+          var d = qdef(q.id); if (!d) return;
+          s += '<div class="q' + (q.done ? ' done' : '') + '"><span>' + esc(d.t) + '</span><em>' + (q.done ? '✓ ' : '') + q.p + ' / ' + d.g + ' · ' + d.xp + ' XP</em><i><u style="width:' + Math.round(100 * q.p / d.g) + '%"></u></i></div>';
+        });
+        return s;
+      };
+      h += block('Gündəlik (hər gün yenilənir)', PROG.daily) + block('Həftəlik (hər həftə yenilənir)', PROG.weekly);
+      h += '<p class="hint">XP: öldürmə +10, baş atışı +5, zombi +4, boss +50, mərhələ +10…+60, matç sonu +20, qələbə +100. Tapşırıqlar bu cihazda saxlanılır.</p>';
+    } else {
+      h += '<h3>Silah dərisi</h3><div class="grid">';
+      Object.keys(SKINS).forEach(function (k) {
+        var s = SKINS[k], locked = lv.level < s.lvl;
+        var sw = '#' + ('000000' + s.p.toString(16)).slice(-6), sw2 = '#' + ('000000' + s.s.toString(16)).slice(-6);
+        h += '<button type="button" data-sk="' + k + '" class="opt' + (PROG.skin === k ? ' on' : '') + (locked ? ' lock' : '') + '"' + (locked ? ' disabled' : '') + '><b style="background:linear-gradient(90deg,' + sw + ' 50%,' + sw2 + ' 50%)"></b>' + s.name + '<small>' + (locked ? 'Səviyyə ' + s.lvl : 'Açıqdır') + '</small></button>';
+      });
+      h += '</div><h3>Aksesuar (bütün silahlara tətbiq olunur)</h3><div class="grid">';
+      Object.keys(ATTS).forEach(function (k) {
+        var a = ATTS[k], locked = lv.level < a.lvl;
+        h += '<button type="button" data-at="' + k + '" class="opt' + (PROG.att === k ? ' on' : '') + (locked ? ' lock' : '') + '"' + (locked ? ' disabled' : '') + '>' + a.name + '<small>' + (locked ? 'Səviyyə ' + a.lvl : a.d) + '</small></button>';
+      });
+      h += '</div><p class="hint">Dəri və aksesuar oyuna girəndə tətbiq olunur. Dərini digər oyunçular da görür.</p>';
+    }
+    el.innerHTML = h;
+    $('prog-rank').innerHTML = '<b>' + rankName(lv.level) + '</b> · Səviyyə ' + lv.level + '<i><u style="width:' + Math.round(100 * lv.into / lv.need) + '%"></u></i>';
+  }
+  function openProg() { $('prog').hidden = false; renderProg('q'); }
+  progLoad();
+  window.__prog = { stat: progStat, grant: grantXP, get: function () { return PROG; }, level: levelOf };
+  applySkin(PROG.skin);
+  setTimeout(renderRankLine, 0);
+  $('open-prog').addEventListener('click', openProg);
+  $('prog-close').addEventListener('click', function () { $('prog').hidden = true; });
+  $('prog-body').addEventListener('click', function (e) {
+    var t = e.target.closest ? e.target.closest('button') : e.target;
+    if (!t) return;
+    if (t.dataset.t) renderProg(t.dataset.t);
+    else if (t.dataset.sk) { PROG.skin = t.dataset.sk; progSave(); applySkin(PROG.skin); renderProg('s'); }
+    else if (t.dataset.at) { PROG.att = t.dataset.at; progSave(); renderProg('s'); }
+  });
 
   /* ======================= Xəritə (mini + böyük) ======================= */
   var miniEl = $('mini'), miniG = miniEl.getContext('2d'), miniBase = null, miniBaseId = '', bigMap = false;
@@ -3313,10 +3790,20 @@
     var pxu = bigMap ? (half * 2) / W2 : 1 / (W2 / 120);
     g.drawImage(miniBase, -half, -half, half * 2, half * 2);
     var dot = function (x, z, col, r) { g.fillStyle = col; g.beginPath(); g.arc(x, z, r * pxu, 0, 7); g.fill(); };
+    var zb = mode === 'br' && meta && meta.br;
+    if (zb) {
+      g.save();
+      g.beginPath(); g.rect(-half * 3, -half * 3, half * 6, half * 6); g.arc(zb[2], zb[3], Math.max(0.5, zb[4]), 0, Math.PI * 2, true);
+      g.fillStyle = 'rgba(255,40,40,0.32)'; g.fill('evenodd');
+      g.lineWidth = 2 * pxu; g.strokeStyle = '#ff5050'; g.beginPath(); g.arc(zb[2], zb[3], Math.max(0.5, zb[4]), 0, Math.PI * 2); g.stroke();
+      if (zb[7] < zb[4] - 1) { g.strokeStyle = '#ffffff'; g.lineWidth = 1.6 * pxu; g.beginPath(); g.arc(zb[5], zb[6], zb[7], 0, Math.PI * 2); g.stroke(); }
+      g.restore();
+    }
     cars.forEach(function (o) { if (o.m) dot(o.m.position.x, o.m.position.z, '#7ec8ff', 4); });
     remotes.forEach(function (r) {
       if (!r.alive || !r.group) return;
       var z = r.zt != null;
+      if (mode === 'br' && !z) return;
       if (!z && mode !== 'coop' && mode !== 'zombie' && !bigMap) return;
       dot(r.group.position.x, r.group.position.z, z ? (r.zt === 4 ? '#ff2a2a' : '#8dff6b') : '#4ea3ff', z ? (r.zt === 4 ? 6 : 3.2) : 4);
     });
@@ -3363,12 +3850,15 @@
     e.preventDefault();
     var name = $('name').value.trim() || 'Oyunçu';
     store.set('arena-name', name);
-    $('err').textContent = '';
-    $('go').disabled = true;
-    audio();
-    goFullscreen();
-    lockPointer();
-    connect(name, $('room').value, $('mode').value, $('map').value);
+    var start = function () {
+      $('err').textContent = '';
+      $('go').disabled = true;
+      audio();
+      goFullscreen();
+      lockPointer();
+      connect(name, $('room').value, $('mode').value, $('map').value);
+    };
+    if (store.get('arena-tut', '0') !== '1') showTut(start); else start();
   });
   $('reload').addEventListener('click', function () { location.reload(); });
   function copyInvite(e) {

@@ -191,3 +191,38 @@ Sağ tərəfdə (FIRLAT düyməsinin altında) böyük **SİLAH DƏYİŞ** düym
 - Açıq dünyanın birləşdirilmiş hissələri 110 m-dən 48 m-ə kiçildildi: görünməyən və kölgə qutusundan kənar hissələr tam çəkilmir.
 - Statik dünya obyektlərinin matrisləri hər kadr yenidən hesablanmır.
 - İstəyə bağlı: Ayarlar → Qrafika keyfiyyəti → "Avtomatik" donanda keyfiyyəti özü aşağı salır; "Orta/Aşağı" əl ilə seçilir.
+
+## Battle Royale (açıq dünyanı əvəz edir)
+- Giriş ekranında rejim: **Battle Royale**. Xəritə avtomatik açıq dünya (island) olur; köhnə "Açıq dünya" seçimi çıxarılıb.
+- **İsınma (30 san):** hamı xəritənin təsadüfi yerində doğulur, silah/kask/bədənlik axtarır, maşın sürür. Bu müddətdə atəş və zərər yoxdur.
+- **Matç:** sayğac bitəndə boş yerlər botlarla doldurulur (cəmi 8 nəfər), buna görə tək də oynamaq olur. Qırmızı zona mərhələlərlə daralır (5 mərhələ); zonadan kənarda hər saniyə zərər alırsan və zərər mərhələ artdıqca güclənir.
+- Zonanı görmək üçün: göydən qırmızı divar, mini xəritədə qırmızı örtük (ağ dairə = növbəti zona). **M** böyük xəritəni açır.
+- Ölən oyunçu yenidən doğulmur (matç bitəndə yeni matç başlayır); ekranda "Eliminasiya: #yer" yazılır. Son sağ qalan **qalib** olur.
+- Silahlar yerdən götürülür, yer təzələnmir (hər silah/dəstək bir dəfə). Ölən botlar bəzən silah buraxır.
+- Matçdan sonra otaq özü yenidən 20 saniyəlik isınma ilə başlayır.
+- Matç gedərkən sonradan qoşulan oyunçu növbəti matçı gözləyir. Versiya 9: bütün fayllar yenilənməlidir.
+
+## Yeni: rütbə, tapşırıqlar, dəri, zombi məzmunu, çat (versiya 10)
+**Rütbə və tapşırıqlar** (giriş ekranı → "Tapşırıqlar · rütbə · dəri")
+- XP: öldürmə +10, baş atışı +5, zombi +4, boss +50, mərhələ +10…+60, matç sonu +20, qələbə +100.
+- 60 səviyyə, 11 rütbə (Əsgər → General). Hər gün 3 gündəlik, hər həftə 3 həftəlik tapşırıq (öldür, baş atışı, zombi, mərhələ, qələbə, Battle Royale top-3…). Tamamlayanda əlavə XP.
+- Gedişat bu cihazda brauzerdə saxlanılır (başqa cihaza keçmir).
+
+**Dəri və aksesuar** (səviyyə ilə açılır)
+- Silah dəriləri: Standart, Kamuflyaj (2), Səhra (4), Neon (8), Buz (12), Qan (16), Qızıl (22), Karbon (30). Dəri baxış modelində və digər oyunçuların əlindəki silahda görünür.
+- Aksesuarlar: Tutacaq (2: geri təpmə −30%, sapma −15%), Uzun maqazin (5: +40%), Lazer (9: qucaqdan atəşdə sapma −25%).
+
+**Zombi rejimi**
+- Yeni zombilər: **Partlayan** (3-cü mərhələdən; yaxınlaşıb partlayır, öldürəndə də kiçik partlayış verir və yanındakı zombilərə zərər vurur), **Zəhərli** (5-ci mərhələdən; öləndə 7 saniyəlik zəhər buludu qoyur).
+- Mağazada (B): **Sirli qutu** (950 xal, təsadüfi silah; slotlar doludursa əlindəkini əvəz edir) və **Silah təkmilləşdirmə ★** (2500 xal, əlindəki silah: zədə +60%, maqazin +30%).
+
+**Səs çatı (ping)**
+- **V** (telefonda **ÇAT** düyməsi) panel açır; 1–6 və ya toxunuşla seç: Bura get, Diqqət düşmən, Kömək lazım, Silah burada, Təhlükə, Təşəkkürlər. Baxdığın yerdə rəngli işarə və məsafə görünür, komanda yoldaşları səs siqnalı və səsli oxunuş (Ayarlarda söndürmək olar) eşidir. Komanda döyüşündə yalnız öz komandana, birgə və zombi rejimində hamıya gedir; "Hamı hamıya" və Battle Royale-də söndürülüb.
+
+## Sürətli oyun, açıq otaqlar, izləmə, öyrədici, dəvət
+
+- **Sürətli oyun**: lobidə seçilmiş rejim üçün ən dolu açıq otağa qoşulur; yoxdursa yeni açıq otaq yaradır.
+- **Açıq otaqlar**: lobidə siyahı (6 saniyədən bir yenilənir), klik edəndə qoşulur. Server `GET /rooms` JSON qaytarır. Yalnız kodsuz (təsadüfi kodlu) otaqlar siyahıda görünür; özün kod yazaraq açdığın otaq gizlidir. Gedən Battle Royale otaqlarına qoşulmaq olmur.
+- **İzləmə**: BR, Zombi və Birgə rejimdə ölən oyunçu sağ qalanı üçüncü şəxsdən izləyir. ◀ ▶ düymələri və ← → (A/D) ilə növbəti oyunçuya keç.
+- **Öyrədici**: ilk dəfə oyuna girəndə 4 səhifəlik qısa izah (telefon və kompüter üçün ayrı). Ayarlardan "Öyrədicini yenidən göstər".
+- **Dəvət linki**: yuxarı soldakı koda klik edib `?room=KOD` linkini kopyala; link açılanda otaq və (varsa `&mode=`) rejim avtomatik doldurulur.

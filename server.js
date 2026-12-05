@@ -21,15 +21,25 @@ const FFA_KILLS = 20;
 const TDM_KILLS = 30;
 const RESPAWN_MS = 3000;
 const END_MS = 8000;
-const MODES = ['ffa', 'tdm', 'coop', 'zombie'];
+const MODES = ['ffa', 'tdm', 'coop', 'zombie', 'br'];
+// Battle Royale: ilk qoşulandan sonra isınma, sonra daralan zona
+const BR_WARM_MS = 30000, BR_REWARM_MS = 20000, BR_TOTAL = 8, BR_R0 = 345;
+const BR_STAGES = [
+  { hold: 50, shrink: 40, r: 210, dps: 2 },
+  { hold: 40, shrink: 35, r: 130, dps: 4 },
+  { hold: 35, shrink: 30, r: 70, dps: 6 },
+  { hold: 30, shrink: 25, r: 30, dps: 9 },
+  { hold: 20, shrink: 20, r: 6, dps: 14 }
+];
 const ZOMBIE_WAVES = 10, ZOMBIE_CAP = 22;
-const ZPTS = [10, 12, 40, 15, 300];
+const ZPTS = [10, 12, 40, 15, 300, 25, 30];
 const REVIVE_SECS = 3, REVIVE_RANGE = 2.6;
 // mağaza: perk (pilləli) və dərhal alınan əşyalar
 const SHOP = {
   dmg: { price: [250, 400, 600] }, mag: { price: [200, 350] }, reload: { price: [150, 250] }, regen: { price: [200] },
   grenade: { price: 60, ty: 'grenade' }, medkit: { price: 120, ty: 'medkit' }, helmet2: { price: 250, ty: 'helmet2' }, armor2: { price: 300, ty: 'armor2' },
-  helmet3: { price: 500, ty: 'helmet3' }, armor3: { price: 600, ty: 'armor3' }
+  helmet3: { price: 500, ty: 'helmet3' }, armor3: { price: 600, ty: 'armor3' },
+  mystery: { price: 950 }, pap: { price: 2500 }
 };
 // zombi növləri: hp, sürət, zədə, vuruş aralığı (san), məsafə, hədəf radiusu/hündürlüyü
 const ZTYPES = [
@@ -37,8 +47,11 @@ const ZTYPES = [
   { n: 'runner', hp: 35, hpw: 3, sp: 5.8, dmg: 8, cd: 600, reach: 1.4, hr: 0.42, hh: 1.7 },
   { n: 'tank', hp: 380, hpw: 28, sp: 2.0, dmg: 32, cd: 1400, reach: 1.9, hr: 0.7, hh: 2.2 },
   { n: 'spitter', hp: 55, hpw: 4, sp: 2.6, dmg: 9, cd: 2200, reach: 1.4, hr: 0.45, hh: 1.8, range: 20 },
-  { n: 'boss', hp: 1300, hpw: 0, sp: 4.2, dmg: 34, cd: 1100, reach: 2.4, hr: 0.95, hh: 2.9 }
+  { n: 'boss', hp: 1300, hpw: 0, sp: 4.2, dmg: 34, cd: 1100, reach: 2.4, hr: 0.95, hh: 2.9 },
+  { n: 'bomber', hp: 45, hpw: 3, sp: 3.7, dmg: 0, cd: 99999, reach: 1.8, hr: 0.45, hh: 1.8 },
+  { n: 'toxic', hp: 95, hpw: 6, sp: 2.3, dmg: 10, cd: 1000, reach: 1.5, hr: 0.5, hh: 1.9 }
 ];
+const MYSTERY_POOL = [['deagle', 3], ['uzi', 4], ['rifle', 4], ['akm', 3], ['dmr', 2], ['lmg', 2], ['shotgun', 3], ['sniper', 1.5], ['awm', 1]];
 const LOOT_RESPAWN_MS = 45000;
 const DROP_LIFE_MS = 90000;
 const PICK_R = 1.4;
@@ -59,7 +72,7 @@ const NADE_FUSE = 3000, SMOKE_FUSE = 1400, SMOKE_MS = 15000, NADE_R = 8, NADE_DM
 const noWeapons = () => S.WEAPON_ORDER.map(() => false);
 const allWeapons = () => S.WEAPON_ORDER.map(() => true);
 function invOf(p) {
-  return { own: p.own, hl: p.hl, hm: Math.round(p.helmet), al: p.al, am: Math.round(p.armor), gr: p.gr, sm: p.sm, sc: p.sc, su: p.su, hp: Math.round(p.hp) };
+  return { pp: p.pap || {}, own: p.own, hl: p.hl, hm: Math.round(p.helmet), al: p.al, am: Math.round(p.armor), gr: p.gr, sm: p.sm, sc: p.sc, su: p.su, hp: Math.round(p.hp) };
 }
 
 /* ---------------- HTTP (statik fayllar) ---------------- */
@@ -77,6 +90,17 @@ const server = http.createServer((req, res) => {
   try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); }
   catch (e) { res.writeHead(400); return res.end(); }
   if (p === '/health') { res.writeHead(200); return res.end('ok'); }
+  if (p === '/rooms') {
+    const list = [];
+    for (const [code, r] of rooms) {
+      if (r.isPrivate || r.players.size === 0) continue;
+      const joinable = r.players.size < MAX_PLAYERS && !(r.mode === 'br' && r.br && r.br.phase === 'live');
+      list.push({ c: code, m: r.mode, n: r.players.size, mx: MAX_PLAYERS, j: joinable ? 1 : 0 });
+    }
+    list.sort((a, b) => b.n - a.n);
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify(list.slice(0, 20)));
+  }
   if (p === '/') p = '/index.html';
   const file = path.join(PUBLIC, path.normalize(p));
   if (!file.startsWith(PUBLIC + path.sep)) { res.writeHead(403); return res.end(); }
@@ -204,9 +228,14 @@ class Room {
     this.map = S.MAPS[mapId] || S.MAPS.arena;
     if (mode === 'coop') this.map = S.MAPS.arena; // botlar yalnız arenada
     if (mode === 'zombie') this.map = S.MAPS.town;
+    if (mode === 'br') this.map = S.MAPS.island;
+    else if (this.map.id === 'island') this.map = S.MAPS.arena;
+    this.br = this.newBr(Date.now() + BR_WARM_MS);
     this.zq = [];
     this.nextZ = 0;
     this.graves = new Map();
+    this.clouds = [];
+    this.toxicSrc = { id: -2, bot: true, name: 'Zəhər', kills: 0 };
     this.loot = [];
     this.nextLoot = 1;
     this.nades = [];
@@ -237,7 +266,7 @@ class Room {
 
   isEnemy(a, b) {
     if (a === b) return false;
-    if (this.mode === 'ffa') return true;
+    if (this.mode === 'ffa' || this.mode === 'br') return true;
     if (this.mode === 'tdm') return a.team !== b.team;
     return !!a.bot !== !!b.bot; // coop: insanlar bir tərəfdə, botlar digərində
   }
@@ -249,7 +278,7 @@ class Room {
       kills: 0, deaths: 0, wi: 0, seq: 0, lastFire: {}, lastState: Date.now(),
       lastHurt: 0, respawnAt: 0, crouch: false, helmet: 0, armor: 0, hl: 0, al: 0, gr: 0, sm: 0, sc: false, su: false, lastThrow: 0,
       own: allWeapons(), loadout: null, needsPick: false, ready: false, pickDeadline: 0, car: 0,
-      pts: 0, wk: 0, perks: { dmg: 0, mag: 0, reload: 0, regen: 0 }, regenAt: 0
+      sk: 'default', att: 'none', pap: {}, pts: 0, wk: 0, perks: { dmg: 0, mag: 0, reload: 0, regen: 0 }, regenAt: 0
     };
     if (this.mode === 'tdm') {
       let red = 0, blue = 0;
@@ -261,7 +290,10 @@ class Room {
     conn.room = this;
     conn.send({ t: 'welcome', ver: S.VERSION, id: p.id, room: this.code, mode: this.mode, team: p.team, map: this.map.id, pick: !this.map.loot, cars: this.cars.map((c) => c.id),
       loot: this.loot.filter((l) => l.alive).map((l) => [l.id, l.ty, r1(l.x), r1(l.z)]) });
-    if (this.map.loot) this.spawn(p);
+    if (this.mode === 'br' && this.br.phase === 'live') {
+      p.alive = false; p.respawnAt = 0;
+      conn.send({ t: 'msg', text: 'Matç gedir. Növbəti matçı gözləyin' });
+    } else if (this.map.loot) this.spawn(p);
     else { p.needsPick = true; p.ready = false; p.pickDeadline = Date.now() + PICK_WAIT_MS; }
     this.sendRoster();
     return p;
@@ -278,12 +310,13 @@ class Room {
     }
     this.sendRoster();
     if ((this.mode === 'coop' || this.mode === 'zombie') && this.state === 'play') this.checkCoopDefeat();
+    if (this.mode === 'br') this.brCheck();
   }
 
   sendRoster() {
     this.rosterDirty = false;
     const list = [];
-    for (const p of this.players.values()) list.push({ id: p.id, name: p.name, team: p.team, k: p.kills, d: p.deaths });
+    for (const p of this.players.values()) list.push({ id: p.id, name: p.name, team: p.team, k: p.kills, d: p.deaths, sk: p.sk });
     this.broadcast({ t: 'roster', list });
   }
 
@@ -296,6 +329,22 @@ class Room {
 
   pickSpawn() {
     const others = this.entities();
+    if (this.mode === 'br') {
+      // zonanın içində, maneəsiz və digərlərindən uzaq təsadüfi nöqtə
+      let best = null, bestD = -1;
+      for (let i = 0; i < 40; i++) {
+        const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * 300;
+        const pos = { x: Math.cos(a) * d, y: 0, z: Math.sin(a) * d };
+        const q = { x: pos.x, y: 0, z: pos.z };
+        S.resolve(q, this.map);
+        if (Math.hypot(q.x - pos.x, q.z - pos.z) > 0.01) continue;
+        let min = 1e9;
+        for (const o of others) min = Math.min(min, Math.hypot(o.x - pos.x, o.z - pos.z));
+        if (min > bestD) { bestD = min; best = [pos.x, pos.z]; }
+        if (min > 60) break;
+      }
+      if (best) return best;
+    }
     const scored = this.map.spawns.map((sp) => {
       let min = 1e9;
       for (const o of others) min = Math.min(min, Math.hypot(o.x - sp[0], o.z - sp[1]));
@@ -334,8 +383,10 @@ class Room {
     this.wave = 0;
     this.waveAt = 0;
     this.resetLoot();
-    for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.pts = 0; p.wk = 0; p.perks = { dmg: 0, mag: 0, reload: 0, regen: 0 }; this.spawn(p); }
+    if (this.mode === 'br') this.br = this.newBr(Date.now() + BR_REWARM_MS);
+    for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.pts = 0; p.wk = 0; p.perks = { dmg: 0, mag: 0, reload: 0, regen: 0 }; p.pap = {}; this.spawn(p); }
     this.graves.clear();
+    this.clouds = [];
     this.nades = [];
     this.broadcast({ t: 'reset' });
     this.sendRoster();
@@ -390,7 +441,7 @@ class Room {
       const l = this.loot[i];
       if (!l.alive) {
         if (l.temp) { this.loot.splice(i, 1); continue; }
-        if (now >= l.at) {
+        if (this.mode !== 'br' && now >= l.at) {
           l.alive = true; l.ty = S.rollLoot(Math.random);
           this.broadcast({ t: 'loot', id: l.id, a: 1, ty: l.ty, x: r1(l.x), z: r1(l.z) });
         }
@@ -609,6 +660,7 @@ class Room {
   /* ---- atəş ---- */
   handleShoot(p, m) {
     if (!p.alive || this.state !== 'play') return;
+    if (this.mode === 'br' && this.br.phase !== 'live') return;
     const w = S.WEAPONS[m.w];
     if (!w) return;
     const now = Date.now();
@@ -642,7 +694,8 @@ class Room {
     if (p.air) stance *= 2.5;
     if ((w.id === 'sniper' || w.id === 'awm') && !(m.ads === 1 || m.ads === true)) stance *= 6;
     const pelletSpread = w.pellets > 1;
-    const effSpread = pelletSpread ? w.spread : w.spread * 0.5 * stance * bloom;
+    const attMul = p.att === 'grip' ? 0.85 : (p.att === 'laser' && !(m.ads === 1 || m.ads === true)) ? 0.75 : 1;
+    const effSpread = pelletSpread ? w.spread : w.spread * 0.5 * stance * bloom * attMul;
     p.bloom = Math.min(1, bloom + 0.16 + w.recoil * 2);
     p.bloomT = now;
     const lag = Math.min(250, Math.max(0, Number(m.lag) || 0));
@@ -683,6 +736,7 @@ class Room {
         const fall = bestT <= half ? 1 : Math.max(0.6, 1 - 0.4 * ((bestT - half) / half));
         let dmg = w.dmg * fall * (head ? 2 : 1);
         if (this.mode === 'zombie' && best.bot && p.perks) dmg *= 1 + 0.15 * p.perks.dmg;
+        if (p.pap && p.pap[w.id]) dmg *= 1.6;
         const h = hits.get(best) || { dmg: 0, head: false, helm: false };
         if (head && !best.bot && best.helmet > 0 && best.hl > 0) {
           // kask zədənin bir hissəsini udur, dayanıqlığı bitənə qədər
@@ -715,6 +769,7 @@ class Room {
 
   damage(victim, attacker, amount, head, wid, helm) {
     if (!victim.alive) return;
+    if (this.mode === 'br' && this.br.phase !== 'live') return;
     victim.hp -= amount;
     victim.lastHurt = Date.now();
     const dead = victim.hp <= 0;
@@ -727,6 +782,7 @@ class Room {
     victim.alive = false;
     victim.hp = 0;
     if (!victim.bot) this.dropLoot(victim);
+    else if (this.mode === 'br') this.brBotDrop(victim);
     victim.deaths++;
     if (attacker !== victim) attacker.kills++;
     if (this.mode === 'zombie' && victim.bot && !attacker.bot) { attacker.wk++; this.addPts(attacker, (ZPTS[victim.zt] || 10) + (head ? 5 : 0)); }
@@ -734,9 +790,17 @@ class Room {
     this.broadcast({ t: 'kill', k: attacker.id, v: victim.id, w: wid, head: !!head });
     if (victim.bot) {
       this.bots = this.bots.filter((b) => b !== victim);
-      if (this.mode === 'zombie') this.zombieDrop(victim);
+      if (this.mode === 'zombie') {
+        this.zombieDrop(victim);
+        if (victim.zt === 5 && attacker !== victim) this.zBoom(victim, 30, 4, attacker);
+        if (victim.zt === 6) {
+          this.clouds.push({ x: victim.x, z: victim.z, r: 3.5, until: Date.now() + 7000 });
+          this.broadcast({ t: 'cloud', x: r1(victim.x), z: r1(victim.z), r: 3.5, ms: 7000 });
+        }
+      }
     } else {
-      victim.respawnAt = (this.mode === 'coop' || this.mode === 'zombie') ? 0 : Date.now() + RESPAWN_MS;
+      victim.respawnAt = (this.mode === 'coop' || this.mode === 'zombie' || this.mode === 'br') ? 0 : Date.now() + RESPAWN_MS;
+      if (this.mode === 'br' && victim.conn) victim.conn.send({ t: 'brdead', place: this.entities().length + 1, k: attacker.kills });
       if (this.mode === 'zombie') { this.graves.set(victim.id, { x: victim.x, z: victim.z, prog: 0, last: 0 }); this.broadcast({ t: 'grave', id: victim.id, a: 1, x: r1(victim.x), z: r1(victim.z), name: victim.name }); }
       if (!this.map.loot) { victim.needsPick = true; victim.pickFromDeath = true; victim.ready = false; victim.pickDeadline = Date.now() + RESPAWN_MS + PICK_WAIT_MS; }
       this.freeCar(victim);
@@ -747,6 +811,7 @@ class Room {
     else if (this.mode === 'tdm' && this.score.red >= TDM_KILLS) this.end('Qalib komanda: Qırmızı');
     else if (this.mode === 'tdm' && this.score.blue >= TDM_KILLS) this.end('Qalib komanda: Mavi');
     else if (this.mode === 'coop' || this.mode === 'zombie') this.checkCoopDefeat();
+    else if (this.mode === 'br') this.brCheck();
   }
 
   checkCoopDefeat() {
@@ -855,6 +920,165 @@ class Room {
     }
   }
 
+  /* ---- Battle Royale ---- */
+  newBr(startAt) {
+    return { phase: 'wait', startAt, stage: -1, cx: 0, cz: 0, r: BR_R0, fx: 0, fz: 0, fr: BR_R0, tx: 0, tz: 0, tr: BR_R0, sub: 'hold', subEnd: 0, subStart: 0, dps: 0, lastDmg: 0 };
+  }
+
+  brStageStart(now) {
+    const b = this.br;
+    b.stage++;
+    const st = BR_STAGES[Math.min(b.stage, BR_STAGES.length - 1)];
+    b.fx = b.cx; b.fz = b.cz; b.fr = b.r;
+    const maxOff = Math.max(0, (b.r - st.r) * 0.75), a = Math.random() * Math.PI * 2, d = Math.random() * maxOff;
+    b.tx = b.cx + Math.cos(a) * d; b.tz = b.cz + Math.sin(a) * d; b.tr = st.r;
+    b.dps = st.dps;
+    b.sub = 'hold'; b.subStart = now; b.subEnd = now + st.hold * 1000;
+    this.broadcast({ t: 'msg', text: 'Zona ' + (b.stage + 1) + ': ' + st.hold + ' saniyədən sonra daralır' });
+  }
+
+  brAlive() {
+    const e = this.entities();
+    let humans = 0;
+    for (const x of e) if (!x.bot) humans++;
+    return { all: e, humans };
+  }
+
+  brStart(now) {
+    const b = this.br;
+    b.phase = 'live';
+    const { humans } = this.brAlive();
+    for (let i = humans; i < BR_TOTAL; i++) this.spawnBrBot();
+    this.brStageStart(now);
+    this.broadcast({ t: 'msg', text: 'MATÇ BAŞLADI! Zonadan çıxma' });
+  }
+
+  brLogic(now) {
+    if (this.mode !== 'br') return;
+    const b = this.br;
+    if (b.phase === 'wait') {
+      if (now >= b.startAt && this.brAlive().humans > 0) this.brStart(now);
+      return;
+    }
+    // zona hərəkəti
+    const st = BR_STAGES[Math.min(b.stage, BR_STAGES.length - 1)];
+    if (b.sub === 'hold') {
+      if (now >= b.subEnd) { b.sub = 'shrink'; b.subStart = now; b.subEnd = now + st.shrink * 1000; }
+    } else {
+      const f = Math.min(1, (now - b.subStart) / Math.max(1, b.subEnd - b.subStart));
+      b.cx = b.fx + (b.tx - b.fx) * f; b.cz = b.fz + (b.tz - b.fz) * f; b.r = b.fr + (b.tr - b.fr) * f;
+      if (f >= 1) {
+        b.cx = b.tx; b.cz = b.tz; b.r = b.tr;
+        if (b.stage < BR_STAGES.length - 1) this.brStageStart(now);
+        else { b.sub = 'hold'; b.subEnd = now + 3600000; }
+      }
+    }
+    // zonadan kənarda zərər (saniyədə bir)
+    if (now - b.lastDmg >= 1000) {
+      b.lastDmg = now;
+      for (const e of this.entities()) {
+        if (Math.hypot(e.x - b.cx, e.z - b.cz) <= b.r) continue;
+        e.hp -= b.dps; e.lastHurt = now;
+        if (e.conn) e.conn.send({ t: 'hurt', hp: Math.max(0, Math.round(e.hp)), hm: Math.round(e.helmet), am: Math.round(e.armor), ax: b.cx, az: b.cz });
+        if (e.hp <= 0) this.kill(e, e, false, 'zone');
+      }
+    }
+    this.updateBrBots(now);
+  }
+
+  brCheck() {
+    if (this.mode !== 'br' || this.br.phase !== 'live' || this.state !== 'play') return;
+    const { all, humans } = this.brAlive();
+    if (all.length <= 1 || humans === 0) {
+      const w = all[0];
+      this.end(!w ? 'Heç kim sağ qalmadı' : w.bot ? 'Botlar qalib gəldi' : 'QALİB: ' + w.name);
+    }
+  }
+
+  brMeta(now) {
+    if (this.mode !== 'br') return undefined;
+    const b = this.br, a = this.brAlive();
+    return [b.phase === 'wait' ? 0 : b.sub === 'hold' ? 1 : 2, Math.max(0, Math.round(((b.phase === 'wait' ? b.startAt : b.subEnd) - now) / 1000)),
+      r1(b.cx), r1(b.cz), r1(b.r), r1(b.tx), r1(b.tz), r1(b.tr), a.all.length, b.stage + 1];
+  }
+
+  brBotDrop(z) {
+    if (Math.random() > 0.6) return;
+    const l = { id: this.nextLoot++, ty: S.rollLoot(Math.random), x: z.x, z: z.z, alive: true, at: Date.now() + 90000, temp: true };
+    this.loot.push(l);
+    this.broadcast({ t: 'loot', id: l.id, a: 1, ty: l.ty, x: r1(l.x), z: r1(l.z) });
+  }
+
+  spawnBrBot() {
+    const sp = this.pickSpawn();
+    const bt = {
+      id: this.nextBotId++, bot: true, name: 'Bot', team: 'bot',
+      x: sp[0] + (Math.random() - 0.5) * 6, y: 0, z: sp[1] + (Math.random() - 0.5) * 6,
+      yaw: Math.random() * 6.28, pitch: 0, hp: 100, alive: true, wi: RIFLE, helmet: 0, armor: 0,
+      kills: 0, deaths: 0, nextShot: Date.now() + 2000, strafe: Math.random() * 6, wp: null, wpAt: 0
+    };
+    S.resolve(bt, this.map);
+    this.bots.push(bt);
+  }
+
+  updateBrBots(now) {
+    if (this.bots.length === 0) return;
+    const dt = TICK / 1000, br = this.br;
+    const all = this.entities();
+    for (const b of this.bots) {
+      if (!b.alive) continue;
+      let target = null, best = 45;
+      for (const o of all) {
+        if (o === b) continue;
+        const d = Math.hypot(o.x - b.x, o.z - b.z);
+        if (d < best) { best = d; target = o; }
+      }
+      const outside = Math.hypot(b.x - br.cx, b.z - br.cz) > br.r - 6;
+      let gx, gz, speed = 4;
+      if (outside && !(target && best < 14)) { gx = br.cx; gz = br.cz; speed = 5; }
+      else if (target) {
+        gx = target.x; gz = target.z;
+      } else {
+        if (!b.wp || now > b.wpAt || Math.hypot(b.wp[0] - b.x, b.wp[1] - b.z) < 3) {
+          const a = Math.random() * 6.28, d = Math.random() * Math.max(5, br.r * 0.8);
+          b.wp = [br.cx + Math.cos(a) * d, br.cz + Math.sin(a) * d]; b.wpAt = now + 12000;
+        }
+        gx = b.wp[0]; gz = b.wp[1];
+      }
+      const dx = gx - b.x, dz = gz - b.z, dist = Math.max(0.001, Math.hypot(dx, dz));
+      b.yaw = Math.atan2(-dx, -dz);
+      const fx = dx / dist, fz = dz / dist, sx = -fz, sz = fx;
+      b.strafe += dt;
+      let mx = 0, mz = 0;
+      if (now < (b.detourUntil || 0)) { mx = sx * b.detourDir + fx * 0.3; mz = sz * b.detourDir + fz * 0.3; }
+      else if (target && !outside) {
+        if (dist > 14) { mx = fx; mz = fz; } else if (dist < 6) { mx = -fx * 0.5; mz = -fz * 0.5; }
+        mx += sx * Math.sin(b.strafe * 1.4) * 0.6; mz += sz * Math.sin(b.strafe * 1.4) * 0.6;
+      } else { mx = fx; mz = fz; }
+      const px = b.x, pz = b.z;
+      b.x += mx * speed * dt; b.z += mz * speed * dt;
+      S.resolve(b, this.map);
+      const intended = Math.hypot(mx, mz) * speed * dt, moved = Math.hypot(b.x - px, b.z - pz);
+      if (intended > 0.01 && moved < intended * 0.4) b.stuck = (b.stuck || 0) + dt; else b.stuck = Math.max(0, (b.stuck || 0) - dt);
+      if (b.stuck > 0.4) { b.stuck = 0; b.detourUntil = now + 1500; b.detourDir = Math.random() < 0.5 ? -1 : 1; b.wp = null; }
+
+      if (target && !outside && now >= b.nextShot && best < 38) {
+        const ox = b.x, oy = 1.5, oz = b.z, tx = target.x, ty = target.y + 1.2, tz = target.z;
+        let rdx = tx - ox, rdy = ty - oy, rdz = tz - oz;
+        const rl = Math.hypot(rdx, rdy, rdz);
+        rdx /= rl; rdy /= rl; rdz /= rl;
+        const wall = S.castWorld(ox, oy, oz, rdx, rdy, rdz, rl, this.map);
+        if (wall >= rl - 0.01) {
+          b.nextShot = now + 900 + Math.random() * 700;
+          const hit = Math.random() < Math.max(0.1, 0.38 - best * 0.008);
+          const ex = hit ? tx : tx + (Math.random() - 0.5) * 3, ey = hit ? ty : ty + (Math.random() - 0.5) * 2, ez = hit ? tz : tz + (Math.random() - 0.5) * 3;
+          this.broadcast({ t: 'shot', id: b.id, w: RIFLE, o: [r2(ox), r2(oy), r2(oz)], e: [[r1(ex), r1(ey), r1(ez)]] });
+          if (hit) this.damage(target, b, 9 + Math.random() * 6, false, 'rifle');
+        } else b.nextShot = now + 300;
+      }
+    }
+  }
+
   addPts(p, n) {
     p.pts = (p.pts || 0) + n;
     if (p.conn) p.conn.send({ t: 'pts', v: p.pts, perks: p.perks });
@@ -869,6 +1093,32 @@ class Room {
     const it = SHOP[k];
     if (!it) return;
     let price;
+    if (k === 'mystery' || k === 'pap') {
+      price = it.price;
+      if ((p.pts || 0) < price) return;
+      if (k === 'mystery') {
+        const cands = MYSTERY_POOL.filter(([id]) => !p.own[S.WEAPON_ORDER.indexOf(id)]);
+        if (!cands.length) { p.conn.send({ t: 'msg', text: 'Hamısı səndədir' }); return; }
+        let tot = 0; for (const c of cands) tot += c[1];
+        let r = Math.random() * tot, pick = cands[0][0];
+        for (const c of cands) { r -= c[1]; if (r <= 0) { pick = c[0]; break; } }
+        if (p.own.filter(Boolean).length >= S.MAX_SLOTS) {
+          let drop = p.own[p.wi] ? p.wi : p.own.indexOf(true);
+          p.own[drop] = false;
+        }
+        this.tryPick(p, { ty: pick });
+        p.conn.send({ t: 'msg', text: 'Sirli qutu: ' + S.WEAPONS[pick].name + '!' });
+      } else {
+        const cur = S.WEAPON_ORDER[p.wi];
+        if (!p.own[p.wi] || !cur) return;
+        if (p.pap[cur]) { p.conn.send({ t: 'msg', text: 'Bu silah artıq təkmilləşdirilib' }); return; }
+        p.pap[cur] = true;
+        p.conn.send({ t: 'msg', text: S.WEAPONS[cur].name + ' təkmilləşdirildi ★' });
+      }
+      this.addPts(p, -price);
+      p.conn.send(Object.assign({ t: 'inv' }, invOf(p)));
+      return;
+    }
     if (it.ty) {
       price = it.price;
       if ((p.pts || 0) < price) return;
@@ -910,11 +1160,15 @@ class Room {
     const runners = n >= 3 ? Math.round(total * 0.25) : 0;
     const tanks = n >= 6 ? Math.round(total * 0.12) : 0;
     const spitters = n >= 7 ? Math.round(total * 0.15) : n >= 4 ? Math.round(total * 0.1) : 0;
-    const normals = Math.max(0, total - runners - tanks - spitters);
+    const bombers = n >= 3 ? Math.round(total * 0.1) : 0;
+    const toxics = n >= 5 ? Math.round(total * 0.08) : 0;
+    const normals = Math.max(0, total - runners - tanks - spitters - bombers - toxics);
     for (let i = 0; i < normals; i++) q.push(0);
     for (let i = 0; i < runners; i++) q.push(1);
     for (let i = 0; i < tanks; i++) q.push(2);
     for (let i = 0; i < spitters; i++) q.push(3);
+    for (let i = 0; i < bombers; i++) q.push(5);
+    for (let i = 0; i < toxics; i++) q.push(6);
     for (let i = q.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [q[i], q[j]] = [q[j], q[i]]; }
     if (n === 10) { for (let i = 0; i < 4; i++) q.unshift(2); }
     if (n === 5 || n === 10) q.unshift(4);
@@ -1033,6 +1287,12 @@ class Room {
       if (intended > 0.01 && moved < intended * 0.4) b.stuck = (b.stuck || 0) + dt; else b.stuck = Math.max(0, (b.stuck || 0) - dt);
       if (b.stuck > 0.5) { b.stuck = 0; b.detourUntil = now + 1400; b.detourDir = Math.random() < 0.5 ? -1 : 1; }
 
+      if (b.zt === 5 && dist < 2.4 && Math.abs(target.y - b.y) < 1.8) {
+        b.hp = 0;
+        this.zBoom(b, 55, 5.5, null);
+        this.kill(b, b, false, 'zombie');
+        continue;
+      }
       if (now < b.nextAtk) continue;
       if (T.range && dist < T.range) {
         const ox = b.x, oy = 1.5, oz = b.z, tx = target.x, ty = target.y + 1.2, tz = target.z;
@@ -1054,6 +1314,36 @@ class Room {
     }
   }
 
+  zBoom(src, dmg, r, credit) {
+    this.broadcast({ t: 'boom', p: [r1(src.x), r1(src.y + 0.6), r1(src.z)] });
+    for (const h of [...this.players.values()]) {
+      if (!h.alive) continue;
+      const d = Math.hypot(h.x - src.x, h.z - src.z);
+      if (d > r || Math.abs(h.y - src.y) > 3) continue;
+      this.damage(h, src, this.absorb(h, dmg * (1 - 0.7 * d / r)), false, 'zombie');
+    }
+    if (credit) {
+      for (const z of [...this.bots]) {
+        if (z === src || !z.alive) continue;
+        const d = Math.hypot(z.x - src.x, z.z - src.z);
+        if (d <= r) this.damage(z, credit, dmg * 3 * (1 - 0.6 * d / r), false, 'grenade');
+      }
+    }
+  }
+
+  cloudLogic(now) {
+    if (!this.clouds.length) return;
+    this.clouds = this.clouds.filter((c) => c.until > now);
+    if (now - (this.cloudAt || 0) < 1000) return;
+    this.cloudAt = now;
+    for (const c of this.clouds) {
+      for (const h of [...this.players.values()]) {
+        if (!h.alive || Math.hypot(h.x - c.x, h.z - c.z) > c.r) continue;
+        this.damage(h, this.toxicSrc, 7, false, 'zombie');
+      }
+    }
+  }
+
   /* ---- əsas dövr ---- */
   tick() {
     const now = Date.now();
@@ -1065,10 +1355,12 @@ class Room {
         h.push([now, e.x, e.y, e.z]);
         while (h.length && now - h[0][0] > 1000) h.shift();
       }
+      this.brLogic(now);
       this.coopLogic(now);
       this.updateBots(now);
       this.zombieLogic(now);
       this.updateZombies(now);
+      this.cloudLogic(now);
       this.updateLoot(now);
       this.updateNades(now);
       this.updateCars(now);
@@ -1095,7 +1387,7 @@ class Room {
     const gl = this.nades.map((n) => [n.id, n.k === 'frag' ? 0 : 1, r2(n.x), r2(n.y), r2(n.z)]);
     this.broadcast({
       t: 'snap', p: arr, g: gl, c: this.cars.map((c) => [c.id, r1(c.x), r1(c.z), r2(c.yaw), r1(c.sp), c.driver]),
-      m: { s: this.state, r: this.score.red, b: this.score.blue, wv: this.wave, bots: this.bots.length + this.zq.length }
+      m: { s: this.state, r: this.score.red, b: this.score.blue, wv: this.wave, bots: this.bots.length + this.zq.length, br: this.brMeta(now) }
     });
   }
 }
@@ -1116,13 +1408,20 @@ function onMessage(conn, raw) {
       if (!code) code = randomCode();
       const mode = MODES.includes(m.mode) ? m.mode : 'ffa';
       room = new Room(code, mode, String(m.map || 'arena'));
+      room.isPrivate = !!sanitizeCode(m.room);
       rooms.set(code, room);
     }
     if (room.players.size >= MAX_PLAYERS) {
       conn.send({ t: 'error', text: 'Otaq doludur (maksimum ' + MAX_PLAYERS + ' oyunçu).' });
       return;
     }
-    room.add(conn, name);
+    const np = room.add(conn, name);
+    if (np) {
+      const sk = String(m.sk || 'default').replace(/[^a-z]/g, '').slice(0, 12) || 'default';
+      np.sk = sk;
+      np.att = ['none', 'grip', 'mag', 'laser'].includes(m.att) ? m.att : 'none';
+      room.sendRoster();
+    }
     return;
   }
 
@@ -1162,6 +1461,17 @@ function onMessage(conn, raw) {
     room.revive(p, m.id);
   } else if (m.t === 'drop') {
     room.dropWeapon(p);
+  } else if (m.t === 'ping') {
+    const now = Date.now();
+    if (!p.alive || now - (p.pingAt || 0) < 1000) return;
+    const k = m.k | 0, x = Number(m.x), y = Number(m.y), z = Number(m.z);
+    if (k < 0 || k > 5 || !isFinite(x) || !isFinite(y) || !isFinite(z) || Math.abs(x) > 800 || Math.abs(z) > 800) return;
+    p.pingAt = now;
+    const msg = { t: 'ping', id: p.id, k, x: r1(x), y: r1(Math.max(-5, Math.min(60, y))), z: r1(z) };
+    for (const q of room.players.values()) {
+      const ally = room.mode === 'tdm' ? q.team === p.team : (room.mode === 'coop' || room.mode === 'zombie') ? true : q === p;
+      if (ally) q.conn.send(msg);
+    }
   } else if (m.t === 'enter') {
     room.enterCar(p, m.car);
   } else if (m.t === 'exit') {

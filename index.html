@@ -47,6 +47,46 @@ canvas#c { filter: contrast(1.08) saturate(1.14) brightness(1.02); position: fix
 body.lootmap #mini, body.zmode #mini { display: block; }
 body.touch #mini { width: 110px; height: 110px; top: 56px; left: 8px; }
 body.bigmap #mini { left: 50%; top: 50%; width: min(86vh, 90vw); height: min(86vh, 90vw); transform: translate(-50%, -50%); border-radius: 12px; z-index: 30; }
+
+#rankline { margin: 12px 0 0; font-size: 15px; color: var(--ink); }
+#rankline b, #prog-rank b { color: var(--amber); letter-spacing: .04em; text-transform: uppercase; }
+#rankline i, #prog-rank i, .q i { display: block; height: 6px; margin-top: 5px; background: rgba(255,255,255,.12); border-radius: 3px; overflow: hidden; }
+#rankline u, #prog-rank u, .q u { display: block; height: 100%; background: var(--amber); }
+#rankline small { color: var(--dim); font-size: 12px; }
+#prog-rank { margin-bottom: 6px; }
+.ptabs { display: flex; gap: 6px; margin: 10px 0 4px; }
+.ptabs button { flex: 1; padding: 8px; font: 700 15px var(--font); color: var(--ink); background: rgba(255,255,255,.06); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.ptabs button.on { background: var(--amber); color: #111; }
+#prog-body h3 { margin: 14px 0 6px; font-size: 14px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+.q { padding: 8px 10px; margin-bottom: 6px; background: rgba(255,255,255,.05); border: 1px solid var(--line); border-radius: 8px; font-size: 15px; }
+.q em { display: block; font-style: normal; font-size: 12px; color: var(--dim); margin-top: 2px; }
+.q.done { border-color: #4caf50; } .q.done u { background: #4caf50; }
+.grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.opt { text-align: left; padding: 8px 10px; font: 700 15px var(--font); color: var(--ink); background: rgba(255,255,255,.06); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.opt b { display: block; height: 10px; margin-bottom: 6px; border-radius: 3px; }
+.opt small { display: block; font-weight: 400; font-size: 12px; color: var(--dim); }
+.opt.on { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber) inset; }
+.opt.lock { opacity: .45; cursor: default; }
+#toasts { position: fixed; right: max(12px, env(safe-area-inset-right, 0px)); top: 60px; z-index: 20; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; pointer-events: none; }
+.toast { padding: 6px 12px; font: 700 15px var(--font); color: #fff; background: rgba(0,0,0,.65); border-left: 3px solid var(--amber); border-radius: 6px; max-width: 70vw; animation: toastin .25s ease-out; }
+.toast.lvl { border-color: #5ad1ff; background: rgba(10,40,70,.8); } .toast.quest { border-color: #4caf50; background: rgba(10,50,20,.8); }
+@keyframes toastin { from { transform: translateX(30px); opacity: 0; } to { transform: none; opacity: 1; } }
+body.touch #pingw { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 25; width: min(320px, 92vw); padding: 12px; background: rgba(8,12,16,.88); border: 1px solid var(--line); border-radius: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#pingw[hidden] { display: none; }
+#pingw h3 { grid-column: 1 / -1; margin: 0; font-size: 14px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+#pingw button { padding: 12px 8px; font: 700 15px var(--font); color: var(--ink); background: rgba(255,255,255,.07); border: 2px solid; border-radius: 8px; cursor: pointer; text-align: left; }
+#pingw b { color: var(--amber); margin-right: 4px; }
+#pingw small { grid-column: 1 / -1; color: var(--dim); font-size: 12px; }
+
+#roomlist { display: flex; flex-direction: column; gap: 5px; margin: 4px 0 10px; max-height: 150px; overflow-y: auto; }
+#roomlist button { display: flex; justify-content: space-between; gap: 8px; padding: 8px 10px; font: 700 15px var(--font); color: var(--ink); background: rgba(255,255,255,.06); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; text-align: left; }
+#roomlist button:disabled { opacity: .45; cursor: default; }
+#roomlist em { font-style: normal; color: var(--dim); font-weight: 400; }
+#roomlist small { color: var(--dim); }
+#tut h2 { margin: 6px 0; } #tut p { font-size: 17px; line-height: 1.45; }
+#specbar { position: fixed; left: 50%; bottom: max(22px, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 12; display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: rgba(0,0,0,.6); border-radius: 10px; color: #fff; font: 700 16px var(--font); }
+#specbar[hidden] { display: none; }
+#specbar button { padding: 8px 14px; font-size: 18px; color: #fff; background: rgba(255,255,255,.14); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 #cross { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
 #cross i { position: absolute; background: #fff; opacity: .9; box-shadow: 0 0 2px #000; }
 #cross i:nth-child(1) { left: -1px; top: -13px; width: 2px; height: 8px; }
@@ -197,6 +237,7 @@ body.touch .fsbtn { right: calc(max(14px, env(safe-area-inset-right, 0px)) + 78p
 .lo-bar { position: sticky; bottom: 0; margin: 0 -10px; padding: 8px 10px max(10px, env(safe-area-inset-bottom, 0px)); background: rgba(10,13,17,.96); border-top: 1px solid var(--line); z-index: 2; }
 @media (max-height: 520px) { .wgrid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; } .wc { padding: 6px; } .wc .st { height: 9px; } .wc .st em { font-size: 7px; line-height: 9px; } #loadout h2 { margin: 0 0 4px; } }
 #tg { right: max(14px, env(safe-area-inset-right, 0px)); }
+#tp { right: max(14px, env(safe-area-inset-right, 0px)); top: 224px; z-index: 6; background: rgba(78,163,255,.35); border-color: rgba(78,163,255,.8); }
 #tw { right: max(14px, env(safe-area-inset-right, 0px)); top: 160px; z-index: 6; background: rgba(255,183,3,.35); border-color: rgba(255,183,3,.8); line-height: 1.1; }
 #tj { right: calc(max(30px, env(safe-area-inset-right, 0px)) + 112px); bottom: max(52px, env(safe-area-inset-bottom, 0px)); }
 #ta { right: calc(max(30px, env(safe-area-inset-right, 0px)) + 14px); bottom: calc(max(36px, env(safe-area-inset-bottom, 0px)) + 112px); }
@@ -308,6 +349,7 @@ body.editing .sel { outline: 3px solid var(--amber) !important; background-color
     <div class="tb mini" id="tl" role="button">FƏNƏR</div>
     <div class="tb mini" id="tg" role="button">FIRLAT</div>
     <div class="tb mini" id="tw" role="button">SİLAH<br>DƏYİŞ</div>
+    <div class="tb mini" id="tp" role="button">ÇAT</div>
   </div>
 </div>
 <div id="rotate" class="screen"><div class="box" style="text-align:center"><h2 style="margin:0 0 6px;font-size:28px">Telefonu üfüqi çevirin</h2><p class="sub" style="margin:0">Oyun yalnız üfüqi vəziyyətdə rahat oynanır.</p></div></div>
@@ -326,18 +368,23 @@ body.editing .sel { outline: 3px solid var(--amber) !important; background-color
       <option value="ffa">Hamı hamıya qarşı (20 öldürməyə qədər)</option>
       <option value="tdm">Komanda döyüşü: Qırmızı və Mavi (30 xal)</option>
       <option value="coop">Birgə: botlara qarşı dalğalar</option>
+      <option value="br">Battle Royale: açıq dünya, daralan zona, son sağ qalan qalib (botlarla tək də olar)</option>
       <option value="zombie">Zombi salqını: tək və ya dostlarla, 10 mərhələ (şəhər xəritəsi)</option>
     </select>
-    <label for="map">Xəritə (yalnız yeni otaq yaradanda)</label>
+    <label for="map">Xəritə (Battle Royale və zombi rejimində avtomatik seçilir)</label>
     <select id="map">
       <option value="arena">Arena: böyük beton meydança, silahlar hazırdır</option>
-      <option value="island">Açıq dünya: evlərdə silah, kask, bədənlik tap</option>
     </select>
     <label for="sens">Siçan həssaslığı</label>
     <input type="range" id="sens" min="0.2" max="3" step="0.05" value="1">
     <label class="chk fschk"><input type="checkbox" id="fs" checked><span>Tam ekran (Ctrl düymələrinin brauzer qısayolları ilə toqquşmaması üçün açıq saxlayın)</span></label>
     <p id="err" role="alert"></p>
-    <button class="go" id="go" type="submit">Oyuna qoşul</button>
+    <div id="rankline"></div>
+    <button class="go" id="quick" type="button">Sürətli oyun</button>
+    <button class="alt" id="go" type="submit">Otaq koduyla qoşul / yeni otaq</button>
+    <label>Açıq otaqlar (6 saniyədən bir yenilənir)</label>
+    <div id="roomlist"></div>
+    <button class="alt" id="open-prog" type="button">Tapşırıqlar · rütbə · dəri</button>
     <button class="alt" id="open-settings" type="button">Ayarlar</button>
     <p class="hint touchonly">Telefonda: solda joystik, sağda ekranı sürüşdürərək ətrafa baxın, düymələrlə atəş edin. Telefonu üfüqi tutun.</p>
     <div class="keys">
@@ -384,6 +431,28 @@ body.editing .sel { outline: 3px solid var(--amber) !important; background-color
   </div>
 </div>
 
+<div id="prog" class="screen" hidden>
+  <div class="box">
+    <h2>Rütbə və tapşırıqlar</h2>
+    <div id="prog-rank"></div>
+    <div id="prog-body"></div>
+    <button class="go" id="prog-close" type="button">Bağla</button>
+  </div>
+</div>
+
+<div id="toasts"></div>
+<div id="tut" class="screen" hidden>
+  <div class="box">
+    <small id="tut-step"></small>
+    <h2 id="tut-title"></h2>
+    <p id="tut-text"></p>
+    <button class="go" id="tut-next" type="button">Növbəti</button>
+    <button class="alt" id="tut-skip" type="button">Keç</button>
+  </div>
+</div>
+<div id="specbar" hidden><button id="sp-prev" type="button">◀</button><span id="sp-name"></span><button id="sp-next" type="button">▶</button></div>
+<div id="pingw" hidden></div>
+
 <div id="settings" class="screen" hidden>
   <div class="box">
     <h2>Ayarlar</h2>
@@ -404,6 +473,7 @@ body.editing .sel { outline: 3px solid var(--amber) !important; background-color
     <input type="range" id="s-ysens" min="0.4" max="1.6" step="0.05">
     <label class="chk"><input type="checkbox" id="s-raw"><span>Xam siçan hərəkəti (Windows sürətləndirməsini keç, daha dəqiq)</span></label>
     <label class="chk"><input type="checkbox" id="s-autorun"><span>Avtomatik qaçış: 2 saniyə dayanmadan irəli getsəniz qaçış başlayır. Geri getmək, əyilmək və ya nişan almaq normal yerişə qaytarır.</span></label>
+    <label class="chk"><input type="checkbox" id="s-voice"><span>Səsli çat (işarələr səslə oxunur)</span></label>
     <div id="s-touch">
       <h3>Telefon baxışı</h3>
       <label for="s-tsens">Toxunma həssaslığı (əlavə)</label>
@@ -425,6 +495,7 @@ body.editing .sel { outline: 3px solid var(--amber) !important; background-color
       <p class="hint" id="s-edit-hint"></p>
     </div>
     <button class="go" id="s-close" type="button">Hazır</button>
+    <button class="alt" id="show-tut" type="button">Öyrədicini yenidən göstər</button>
     <button class="alt" id="s-menu" type="button">Seçim ekranına qayıt</button>
   </div>
 </div>
