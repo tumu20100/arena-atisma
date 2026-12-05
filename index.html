@@ -84,6 +84,10 @@ body.touch #pingw { position: fixed; left: 50%; top: 50%; transform: translate(-
 #roomlist em { font-style: normal; color: var(--dim); font-weight: 400; }
 #roomlist small { color: var(--dim); }
 #tut h2 { margin: 6px 0; } #tut p { font-size: 17px; line-height: 1.45; }
+#stats { position: fixed; left: 50%; top: 56%; transform: translateX(-50%); z-index: 13; min-width: 230px; padding: 12px 16px; background: rgba(0,0,0,.72); border: 1px solid var(--line); border-radius: 12px; color: #fff; font: 600 15px var(--font); pointer-events: none; }
+#stats[hidden] { display: none; }
+#stats h3 { margin: 0 0 6px; font-size: 16px; text-align: center; }
+#stats div { display: flex; justify-content: space-between; gap: 18px; padding: 2px 0; }
 #specbar { position: fixed; left: 50%; bottom: max(22px, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 12; display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: rgba(0,0,0,.6); border-radius: 10px; color: #fff; font: 700 16px var(--font); }
 #specbar[hidden] { display: none; }
 #specbar button { padding: 8px 14px; font-size: 18px; color: #fff; background: rgba(255,255,255,.14); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
@@ -450,6 +454,7 @@ body.editing .sel { outline: 3px solid var(--amber) !important; background-color
     <button class="alt" id="tut-skip" type="button">Keç</button>
   </div>
 </div>
+<div id="stats" hidden></div>
 <div id="specbar" hidden><button id="sp-prev" type="button">◀</button><span id="sp-name"></span><button id="sp-next" type="button">▶</button></div>
 <div id="pingw" hidden></div>
 
@@ -502,9 +507,9 @@ body.editing .sel { outline: 3px solid var(--amber) !important; background-color
 
 <div id="dc" class="screen" hidden>
   <div class="box" style="text-align:center">
-    <h1 style="font-size:32px">Bağlantı kəsildi</h1>
-    <p class="sub">Server ilə əlaqə yoxdur.</p>
-    <button class="go" id="reload" type="button">Yenidən qoşul</button>
+    <h1 style="font-size:32px" id="dc-h">Bağlantı kəsildi</h1>
+    <p class="sub" id="dc-p">Server ilə əlaqə yoxdur.</p>
+    <button class="go" id="reload" type="button">Menyuya qayıt</button>
   </div>
 </div>
 

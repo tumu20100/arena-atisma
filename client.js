@@ -623,6 +623,18 @@
   buildWorld('arena');
 
   /* ======================= Vəziyyət ======================= */
+  var ST = { shots: 0, hits: 0, heads: 0, dmg: 0, kills: 0, deaths: 0, wp: {}, t0: 0 };
+  function stReset() { ST = { shots: 0, hits: 0, heads: 0, dmg: 0, kills: 0, deaths: 0, wp: {}, t0: performance.now() }; }
+  function stShow() {
+    var fav = '—', mx = 0, k;
+    for (k in ST.wp) if (ST.wp[k] > mx) { mx = ST.wp[k]; fav = (W[k] && W[k].name) || k; }
+    var acc = ST.shots ? Math.min(100, Math.round(ST.hits / ST.shots * 100)) : 0;
+    var secs = Math.round((performance.now() - ST.t0) / 1000);
+    var rows = [['Öldürmə', ST.kills], ['Ölüm', ST.deaths], ['Dəqiqlik', acc + '%'], ['Baş atışı', ST.heads], ['Vurulan zərər', Math.round(ST.dmg)], ['Ən çox silah', fav], ['Vaxt', Math.floor(secs / 60) + ':' + ('0' + (secs % 60)).slice(-2)]];
+    $('stats').innerHTML = '<h3>Nəticən</h3>' + rows.map(function (r) { return '<div><span>' + r[0] + '</span><b>' + r[1] + '</b></div>'; }).join('');
+    $('stats').hidden = false;
+  }
+  var sessTok = '', retryN = 0, retryT = 0, giveUp = false;
   var ws = null, joined = false, mode = 'ffa', myTeam = null, roomCode = '';
   var roster = new Map();
   var meta = { s: 'play', r: 0, b: 0, wv: 0, bots: 0 };
@@ -2308,7 +2320,8 @@
       clearCars();
       (m.loot || []).forEach(function (l) { addLoot(l[0], l[1], l[2], l[3]); });
       joined = true;
-      me.id = m.id; mode = m.mode; myTeam = m.team; roomCode = m.room;
+      me.id = m.id; mode = m.mode; myTeam = m.team; roomCode = m.room; if (m.tok) sessTok = m.tok;
+      if (!ST.t0) stReset(); retryN = 0; clearTimeout(retryT); $('dc').hidden = true; if (m.re) toast && toast('Yenidən qoşuldun');
       $('lobby').hidden = true;
       $('hud').hidden = false;
       document.body.classList.add('ingame');
@@ -2321,6 +2334,7 @@
       try { history.replaceState(null, '', '?room=' + roomCode); } catch (e) {}
     },
     error: function (m) {
+      if (m.gone) { giveUp = true; showDc('Sessiya bitdi', 'Otaqdan çıxarıldın. Menyuya qayıt.'); return; }
       $('err').textContent = m.text || 'Xəta';
       $('go').disabled = false;
       try { document.exitPointerLock(); } catch (e) {}
@@ -2328,7 +2342,7 @@
     spawn: function (m) {
       me.x = m.x; me.y = m.y; me.z = m.z; me.yaw = m.yaw; me.pitch = 0;
       me.vx = me.vz = me.vy = 0; me.onGround = true;
-      me.seq = m.seq; me.hp = 100; me.alive = true;
+      me.seq = m.seq; me.hp = m.hp || 100; me.alive = true;
       applyInv(m);
       closeLoadout();
       me.crouch = false; me.eye = S.EYE;
@@ -2421,6 +2435,7 @@
       }
     },
     hit: function (m) {
+      ST.hits++; ST.dmg += m.dmg || 0; if (m.head) ST.heads++;
       hitMarker(m.head, m.kill, m.helm);
       if (m.kill) { tone(660, 0.12, 0.2, 'triangle'); setTimeout(function () { tone(990, 0.18, 0.2, 'triangle'); }, 90); }
       else if (m.helm) tone(2600, 0.07, 0.16, 'triangle');
@@ -2444,7 +2459,9 @@
       var text = nameOf(m.k) + '  [' + wname + (m.head ? ' ◎' : '') + ']  ' + nameOf(m.v);
       addFeed(text, (m.k === me.id || m.v === me.id) ? 'me' : '');
       var r = remotes.get(m.v);
+      if (m.v === me.id) ST.deaths++;
       if (m.k === me.id && m.v !== me.id) {
+        ST.kills++;
         if (r && r.zt != null) { progStat('zkills'); grantXP(r.zt === 4 ? 50 : 4, 'zombi'); }
         else { progStat('kills'); grantXP(10 + (m.head ? 5 : 0), m.head ? 'baş atışı' : 'öldürmə'); if (m.head) progStat('heads'); }
         if (r && r.zt != null && m.head) progStat('heads');
@@ -2530,10 +2547,11 @@
       else if (mode === 'zombie' || mode === 'coop') won = /^QALİB/.test(t);
       if (won) { progStat('wins'); grantXP(100, 'qələbə'); if (mode === 'br') progStat('brtop3'); }
       showMsg(m.text, 'Yeni oyun ' + Math.round(m.ms / 1000) + ' saniyəyə başlayır');
+      stShow();
       updateBoardVisibility();
     },
     reset: function () {
-      ended = false;
+      ended = false; stReset(); $('stats').hidden = true;
       me.pts = 0; me.pap = {}; me.perks = { dmg: 0, mag: 0, reload: 0, regen: 0 }; clearGraves(); clearClouds(); renderShop();
       clearMsg();
       updateBoardVisibility();
@@ -2542,19 +2560,42 @@
     chat: function (m) { addFeed(m.name + ': ' + m.text, 'chat'); }
   };
 
-  function connect(name, room, modeSel, mapSel) {
+  var lastJoin = null;
+  function showDc(h, p) {
+    $('dc').hidden = false; $('pause').hidden = true;
+    $('dc-h').textContent = h; $('dc-p').textContent = p;
+    $('reload').hidden = !giveUp && retryN < 12;
+    try { document.exitPointerLock(); } catch (e) {}
+  }
+  function openWs(resume) {
     var proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    ws = new WebSocket(proto + '://' + location.host + '/ws');
-    ws.onopen = function () { send({ t: 'join', name: name, room: room, mode: modeSel, map: mapSel, sk: PROG ? PROG.skin : 'default', att: attOf() }); };
-    ws.onmessage = function (e) {
+    var sock = new WebSocket(proto + '://' + location.host + '/ws');
+    ws = sock;
+    sock.onopen = function () {
+      if (resume) send({ t: 'join', room: roomCode, rt: sessTok });
+      else send({ t: 'join', name: lastJoin.name, room: lastJoin.room, mode: lastJoin.mode, map: lastJoin.map, sk: PROG ? PROG.skin : 'default', att: attOf() });
+    };
+    sock.onmessage = function (e) {
       var m;
       try { m = JSON.parse(e.data); } catch (_) { return; }
       if (handlers[m.t]) handlers[m.t](m);
     };
-    ws.onclose = function () {
-      if (joined) { $('dc').hidden = false; $('pause').hidden = true; try { document.exitPointerLock(); } catch (e) {} }
+    sock.onclose = function () {
+      if (sock !== ws) return;
+      if (joined && sessTok && !giveUp && retryN < 12) {
+        retryN++;
+        showDc('Bağlantı kəsildi', 'Yenidən qoşulur... (' + retryN + '/12)');
+        $('reload').hidden = true;
+        clearTimeout(retryT);
+        retryT = setTimeout(function () { openWs(true); }, retryN === 1 ? 300 : 2000);
+      } else if (joined) { showDc('Bağlantı kəsildi', 'Server ilə əlaqə yoxdur.'); $('reload').hidden = false; }
       else { $('err').textContent = $('err').textContent || 'Serverə qoşulmaq alınmadı.'; $('go').disabled = false; }
     };
+  }
+  function connect(name, room, modeSel, mapSel) {
+    lastJoin = { name: name, room: room, mode: modeSel, map: mapSel };
+    giveUp = false; retryN = 0; sessTok = '';
+    openWs(false);
   }
 
   setInterval(function () {
@@ -2796,6 +2837,7 @@
     me.lastFire = now;
     me.ammo[me.wi]--;
     var cp = Math.cos(me.pitch);
+    ST.shots++; ST.wp[w.id] = (ST.wp[w.id] || 0) + 1;
     send({ t: 'shoot', w: w.id, ads: me.ads ? 1 : 0, lag: 110, dx: -Math.sin(me.yaw) * cp, dy: Math.sin(me.pitch), dz: -Math.cos(me.yaw) * cp });
     shotSound(w.id, me.su ? 0.12 : 0.45);
     ejectShell(w.id, camera.position, me.yaw, true);
@@ -3824,7 +3866,7 @@
   }
   miniEl.addEventListener('click', function (e) { e.stopPropagation(); toggleBigMap(); });
   miniEl.addEventListener('touchstart', function (e) { e.preventDefault(); e.stopPropagation(); toggleBigMap(); }, { passive: false });
-  function toMenu() { try { document.exitPointerLock(); } catch (e) {} try { if (document.exitFullscreen && document.fullscreenElement) document.exitFullscreen(); } catch (e) {} if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} } location.reload(); }
+  function toMenu() { try { document.exitPointerLock(); } catch (e) {} try { if (document.exitFullscreen && document.fullscreenElement) document.exitFullscreen(); } catch (e) {} if (ws) { try { send({ t: 'bye' }); } catch (e) {} ws.onclose = null; try { ws.close(); } catch (e) {} } location.reload(); }
   ['pause-menu', 's-menu'].forEach(function (id) { $(id).addEventListener('click', function (e) { e.stopPropagation(); toMenu(); }); });
   $('s-close').addEventListener('click', closeSettings);
   $('open-settings').addEventListener('click', openSettings);

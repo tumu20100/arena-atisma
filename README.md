@@ -226,3 +226,10 @@ Sağ tərəfdə (FIRLAT düyməsinin altında) böyük **SİLAH DƏYİŞ** düym
 - **İzləmə**: BR, Zombi və Birgə rejimdə ölən oyunçu sağ qalanı üçüncü şəxsdən izləyir. ◀ ▶ düymələri və ← → (A/D) ilə növbəti oyunçuya keç.
 - **Öyrədici**: ilk dəfə oyuna girəndə 4 səhifəlik qısa izah (telefon və kompüter üçün ayrı). Ayarlardan "Öyrədicini yenidən göstər".
 - **Dəvət linki**: yuxarı soldakı koda klik edib `?room=KOD` linkini kopyala; link açılanda otaq və (varsa `&mode=`) rejim avtomatik doldurulur.
+
+## Yenidən qoşulma, hərəkət yoxlaması, oyun sonu statistikası (VERSION 11)
+
+- **Avtomatik yenidən qoşulma**: bağlantı kəsiləndə (şəbəkə dəyişməsi, ekranın sönməsi) oyunçu serverdə 25 saniyə saxlanılır. Klient eyni otağa gizli açarla (`tok`) 12 dəfəyə qədər yenidən qoşulmağa çalışır; mövqe, can və silahlar qalır. 25 saniyədən sonra oyunçu otaqdan çıxarılır. Menyu düyməsi `bye` göndərir və oyunçu dərhal çıxır.
+- **Hərəkət yoxlaması (server)**: sürət büdcəsi (uzunmüddətli orta ≤ 10.6 m/s), saniyədə ~40-dan çox hərəkət mesajı qəbul edilmir, ani yuxarı qalxma məhdudlaşdırılır, mövqe divarlardan kənara itələnir (`S.resolve`). Atəş əvvəlki kimi serverdə yoxlanır.
+- **Oyun sonu statistikası**: matç bitəndə öldürmə, ölüm, dəqiqlik, baş atışı, vurulan zərər, ən çox işlədilən silah və vaxt göstərilir.
+- `GET /rooms` yalnız canlı oyunçusu olan açıq otaqları göstərir.

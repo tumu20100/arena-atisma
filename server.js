@@ -93,9 +93,11 @@ const server = http.createServer((req, res) => {
   if (p === '/rooms') {
     const list = [];
     for (const [code, r] of rooms) {
-      if (r.isPrivate || r.players.size === 0) continue;
+      let live = 0;
+      for (const q of r.players.values()) if (!q.ghostUntil) live++;
+      if (r.isPrivate || live === 0) continue;
       const joinable = r.players.size < MAX_PLAYERS && !(r.mode === 'br' && r.br && r.br.phase === 'live');
-      list.push({ c: code, m: r.mode, n: r.players.size, mx: MAX_PLAYERS, j: joinable ? 1 : 0 });
+      list.push({ c: code, m: r.mode, n: live, mx: MAX_PLAYERS, j: joinable ? 1 : 0 });
     }
     list.sort((a, b) => b.n - a.n);
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -210,6 +212,8 @@ setInterval(() => {
 
 /* ---------------- Otaqlar ---------------- */
 const rooms = new Map();
+const GHOST_MS = 25000;
+const GHOST = { send() {}, sendRaw() {}, ping() {}, close() {}, ghost: true };
 
 function sanitizeCode(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8); }
 function randomCode() {
@@ -278,7 +282,7 @@ class Room {
       kills: 0, deaths: 0, wi: 0, seq: 0, lastFire: {}, lastState: Date.now(),
       lastHurt: 0, respawnAt: 0, crouch: false, helmet: 0, armor: 0, hl: 0, al: 0, gr: 0, sm: 0, sc: false, su: false, lastThrow: 0,
       own: allWeapons(), loadout: null, needsPick: false, ready: false, pickDeadline: 0, car: 0,
-      sk: 'default', att: 'none', pap: {}, pts: 0, wk: 0, perks: { dmg: 0, mag: 0, reload: 0, regen: 0 }, regenAt: 0
+      tok: crypto.randomBytes(8).toString('hex'), ghostUntil: 0, mvBudget: 1.5, sk: 'default', att: 'none', pap: {}, pts: 0, wk: 0, perks: { dmg: 0, mag: 0, reload: 0, regen: 0 }, regenAt: 0
     };
     if (this.mode === 'tdm') {
       let red = 0, blue = 0;
@@ -288,8 +292,7 @@ class Room {
     this.players.set(p.id, p);
     conn.player = p;
     conn.room = this;
-    conn.send({ t: 'welcome', ver: S.VERSION, id: p.id, room: this.code, mode: this.mode, team: p.team, map: this.map.id, pick: !this.map.loot, cars: this.cars.map((c) => c.id),
-      loot: this.loot.filter((l) => l.alive).map((l) => [l.id, l.ty, r1(l.x), r1(l.z)]) });
+    this.sendWelcome(p, false);
     if (this.mode === 'br' && this.br.phase === 'live') {
       p.alive = false; p.respawnAt = 0;
       conn.send({ t: 'msg', text: 'Matç gedir. Növbəti matçı gözləyin' });
@@ -299,9 +302,31 @@ class Room {
     return p;
   }
 
+  sendWelcome(p, re) {
+    p.conn.send({ t: 'welcome', ver: S.VERSION, id: p.id, tok: p.tok, re: re ? 1 : 0, room: this.code, mode: this.mode, team: p.team, map: this.map.id, pick: re ? !!p.needsPick : !this.map.loot, cars: this.cars.map((c) => c.id),
+      loot: this.loot.filter((l) => l.alive).map((l) => [l.id, l.ty, r1(l.x), r1(l.z)]) });
+  }
+
+  // Bağlantısı kəsilən oyunçunu bir müddət saxla ki, yenidən qoşula bilsin.
+  hold(p) {
+    if (!p || p.conn === GHOST) return;
+    p.conn = GHOST; p.ghostUntil = Date.now() + GHOST_MS; p.lastState = Date.now();
+    this.sendRoster();
+    setTimeout(() => { if (p.ghostUntil && this.players.get(p.id) === p) this.remove(p); }, GHOST_MS + 300);
+  }
+
+  resume(conn, p) {
+    p.conn = conn; p.ghostUntil = 0; p.lastState = Date.now(); p.mvBudget = 1.5;
+    conn.player = p; conn.room = this;
+    this.sendWelcome(p, true);
+    if (p.alive && !p.car) conn.send(Object.assign({ t: 'spawn', x: p.x, y: p.y, z: p.z, yaw: p.yaw, seq: p.seq, hp: Math.round(p.hp), re: 1 }, invOf(p)));
+    this.sendRoster();
+  }
+
   remove(p) {
     this.freeCar(p);
     this.clearGrave(p.id);
+    p.ghostUntil = 0;
     this.players.delete(p.id);
     if (this.players.size === 0) {
       clearInterval(this.timer);
@@ -1401,6 +1426,15 @@ function onMessage(conn, raw) {
 
   if (m.t === 'join') {
     if (conn.player) return;
+    if (m.rt) {
+      const rr = rooms.get(sanitizeCode(m.room));
+      let gp = null;
+      if (rr) for (const q of rr.players.values()) if (!q.bot && q.tok === String(m.rt)) gp = q;
+      if (!gp) { conn.send({ t: 'error', text: 'Sessiya bitdi, otaq tapılmadı.', gone: 1 }); return; }
+      if (gp.conn !== GHOST && gp.conn !== conn) { const old = gp.conn; old.player = null; old.room = null; try { old.socket.destroy(); } catch (e) {} }
+      rr.resume(conn, gp);
+      return;
+    }
     const name = String(m.name || '').trim().slice(0, 14) || 'Oyunçu';
     let code = sanitizeCode(m.room);
     let room = code ? rooms.get(code) : null;
@@ -1428,23 +1462,29 @@ function onMessage(conn, raw) {
   const p = conn.player;
   const room = conn.room;
   if (!p || !room) return;
+  if (m.t === 'bye') { conn.left = true; return; }
 
   if (m.t === 'state') {
     if (!p.alive || m.seq !== p.seq || p.car) return;
     const now = Date.now();
-    const dt = Math.min(0.5, Math.max(0.01, (now - p.lastState) / 1000));
+    if (now - p.lastState < 25) return; // saniyədə ~40-dan çox hərəkət mesajı qəbul edilmir
+    const dt = Math.min(0.5, (now - p.lastState) / 1000);
     p.lastState = now;
     let x = Number(m.x), y = Number(m.y), z = Number(m.z);
     if (!isFinite(x) || !isFinite(y) || !isFinite(z)) return;
-    const maxd = 8.5 * dt * 1.3 + 0.5;
+    // sürət büdcəsi: uzunmüddətli orta sürət 10.6 m/s-dən çox ola bilməz (mesaj tezliyini artırmaq kömək etmir)
+    p.mvBudget = Math.min(1.5, (p.mvBudget == null ? 1.5 : p.mvBudget) + 8.5 * 1.25 * dt);
     const d = Math.hypot(x - p.x, z - p.z);
     p.spd = (p.spd || 0) * 0.6 + (d / dt) * 0.4;
     p.air = Math.abs(y - p.y) / dt > 1.5;
-    if (d > maxd) { x = p.x + (x - p.x) / d * maxd; z = p.z + (z - p.z) / d * maxd; }
+    if (d > p.mvBudget) { x = p.x + (x - p.x) / d * p.mvBudget; z = p.z + (z - p.z) / d * p.mvBudget; p.mvBudget = 0; p.cheatN = (p.cheatN || 0) + 1; }
+    else p.mvBudget -= d;
     const half = room.map.half;
+    if (y > p.y + 14 * dt + 0.5) y = p.y + 14 * dt + 0.5; // uçmaq yoxdur
     p.x = S.clamp(x, -half + 0.4, half - 0.4);
     p.z = S.clamp(z, -half + 0.4, half - 0.4);
     p.y = S.clamp(y, 0, 6);
+    S.resolve(p, room.map); // divarın içindən keçmək yoxdur
     const yaw = Number(m.yaw), pitch = Number(m.pitch);
     if (isFinite(yaw)) p.yaw = yaw;
     if (isFinite(pitch)) p.pitch = S.clamp(pitch, -1.6, 1.6);
@@ -1489,7 +1529,9 @@ function onMessage(conn, raw) {
 }
 
 function onClose(conn) {
-  if (conn.room && conn.player) conn.room.remove(conn.player);
+  if (conn.room && conn.player && conn.player.conn === conn) {
+    if (conn.left) conn.room.remove(conn.player); else conn.room.hold(conn.player);
+  }
   conn.room = null;
   conn.player = null;
 }
