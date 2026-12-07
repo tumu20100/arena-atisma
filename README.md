@@ -233,3 +233,47 @@ Sağ tərəfdə (FIRLAT düyməsinin altında) böyük **SİLAH DƏYİŞ** düym
 - **Hərəkət yoxlaması (server)**: sürət büdcəsi (uzunmüddətli orta ≤ 10.6 m/s), saniyədə ~40-dan çox hərəkət mesajı qəbul edilmir, ani yuxarı qalxma məhdudlaşdırılır, mövqe divarlardan kənara itələnir (`S.resolve`). Atəş əvvəlki kimi serverdə yoxlanır.
 - **Oyun sonu statistikası**: matç bitəndə öldürmə, ölüm, dəqiqlik, baş atışı, vurulan zərər, ən çox işlədilən silah və vaxt göstərilir.
 - `GET /rooms` yalnız canlı oyunçusu olan açıq otaqları göstərir.
+
+## Realistik görünüş
+
+Standart olaraq açıqdır; Ayarlar → Qrafika → "Realistik görünüş" ilə söndürülür (menyuya qayıdanda tətbiq olunur).
+
+- **İşıq**: sRGB rəng axını və filmik (ACES) ton xəritəsi, günəş/səma işığı yenidən tənzimlənib, gecə zombi xəritəsi mavi tonda, ağız alovu şüalı tekstura ilə.
+- **Materiallar**: yer, divar, yeşik, konteyner və evlərdə tekstura rəngindən çıxarılan bump xəritəsi (çatlar, tikişlər işığa reaksiya verir). Telefonda performans üçün bump söndürülüb.
+- **Silahlar**: PBR metal/plastik/taxta, səma əksi (PMREM), yumrulanmış kənarlar.
+- **Əsgər və zombilər**: yumrulanmış gövdə, silindrik qol-ayaq, sferik baş, boyun, daha təbii rənglər.
+- **Kamera**: yüngül vinyet.
+- Gizli açarlar (localStorage): `arena-bump=0/1`, `arena-tm=0` (ton xəritəsini söndür), `arena-real=0`.
+- Proqram təminatı (software) renderində realistik rejim köhnəyə görə ~1.4-1.8 dəfə yavaş ölçüldü; real GPU-da fərq daha kiçik gözlənilir, amma ölçülməyib.
+
+## Hesab, çat, şikayət
+
+- **Hesab**: lobidə "Hesab · giriş". Ad (3-14 simvol) və parol (min. 6) ilə qeydiyyat/giriş. Parol `scrypt` ilə hash olunur, düz mətn saxlanmır. Rütbə, dəri və tapşırıqlar (4 saniyə gecikmə ilə) serverə yazılır; başqa cihazdan girəndə yüklənir. Qeydiyyatlı ad qonaq tərəfindən istifadə edilə bilməz. Giriş cəhdləri məhdudlaşdırılıb (6/10 dəq), qeydiyyat IP başına saatda 5.
+- **Saxlama**: `data/accounts.json` (qovluğu `DATA_DIR` mühit dəyişəni ilə dəyişmək olar). **Render-in pulsuz planında disk hər deploy-da sıfırlanır**, hesablar itə bilər. Daimi saxlama üçün Render Disk qoşub `DATA_DIR`-i ora yönəlt. Sıfırlanma halında oyun xəbərdarlıq verir; irəliləyiş cihazda qalır və yeni hesab açanda serverə yenidən yazılır.
+- **Ehtiyat kodu**: "Kodu kopyala" rütbə və dərilərin `ARENA1....` kodunu verir, "Kodu yüklə" ilə başqa cihazda bərpa olunur (hesabdan asılı deyil).
+- **Çat**: kompüterdə Enter, telefonda "YAZI" düyməsi. Server tərəfində 10 saniyədə 5 mesaj limiti.
+- **Oyunçular**: fasilə menyusunda və telefonda "OYUNÇULAR" düyməsi ilə siyahı: **Sus** (öz tərəfində mesajları gizlədir, yadda qalır) və **Şikayət**. Otaqdakı insanların yarısı (minimum 3 nəfər) şikayət etsə oyunçu otaqdan çıxarılır və IP/hesab üzrə 10 dəqiqə qoşula bilmir.
+- Qeyd: oyun müştəri tərəfli olduğu üçün rütbə/XP saxtalaşdırıla bilər; hesab yalnız saxlama və köçürmə üçündür.
+
+## Görünüş: binalar, ağaclar, şəhər, maşın
+
+- Evlər: qapı/pəncərə çərçivələri, şüşə, sökük, dam kənarı, baca, qapı pilləsi (yalnız görünüş; toqquşma dəyişməyib). `shared.js` indi `map.openings` yazır.
+- Ağaclar: çoxpilləli şam, yumru çətirli yarpaqlı ağac, konus gövdə.
+- Uzaq şəhər: mərtəbəli şüşə fasad, yanan pəncərələr, dam avadanlığı; dağlar qayalıq və qarlı.
+- Maşın: yumrulanmış gövdə, yamaclı şüşə, təkər və disk, faralar, güzgü.
+
+## Hesab: saxlanma, bərpa kodu, XP yoxlaması
+**Daimi saxlanma (Render pulsuz plan diski sıfırlanır).** Hesablar GitHub Gist-də saxlanır:
+1. github.com/gists → **secret** gist yarat, fayl adı `accounts.json`, məzmun `{}`.
+2. GitHub → Settings → Developer settings → Personal access tokens → yalnız **gist** icazəsi olan token yarat.
+3. Render → Environment: `GIST_ID` (gist-in URL-dəki id-si) və `GITHUB_TOKEN` əlavə et. Redeploy.
+Bu iki dəyişən yoxdursa server köhnə qaydada `DATA_DIR/accounts.json` faylına yazır (Render-də itə bilər). Server Gist-i oxuya bilməyincə heç nə yazmır (mövcud hesabları əzməmək üçün), 30 san-dən bir təkrar cəhd edir. Yazma 6 san gecikməylə toplu edilir.
+
+**Bərpa kodu.** Qeydiyyatda bir dəfə göstərilir (`XXXX-XXXX-XXXX-XXXX`). Parolu unutsan giriş pəncərəsində "Parolu unutdum" → ad + kod + yeni parol. Kod bir dəfəlikdir: istifadə olunanda yenisi verilir, bütün köhnə sessiyalar ləğv olunur. Daxil olmuş istifadəçi parametrlərdən yeni kod yarada bilər. Server yalnız kodun hash-ini saxlayır.
+
+**XP yoxlaması (server tərəfi).** Müştəri XP göndərir, server qəbul etdiyini qaytarır:
+- Serverin özü gördüyü hadisələr (öldürmə, dalğa, oyun sonu) büdcə yığır.
+- İlk saxlamada köhnə (hesabsız) irəliləyiş üçün birdəfəlik `MIGRATE_CAP = 8000` XP.
+- Gündəlik tapşırıq büdcəsi `QUEST_DAY = 1200` XP (UTC günü).
+- Büdcədən çox və ya köhnə cihazdan gələn geri qaytarma rədd edilir.
+**Məhdudiyyət:** bu saxtakarlığı tam bağlamır, yalnız XP-ni xeyli çətin və məhdud edir (hərəkət client-authoritative qalır).

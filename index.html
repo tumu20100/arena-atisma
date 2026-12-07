@@ -24,10 +24,12 @@
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); font-weight: 600; overflow: hidden; }
 body { -webkit-user-select: none; user-select: none; }
-canvas#c { filter: contrast(1.08) saturate(1.14) brightness(1.02); position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+canvas#c { filter: contrast(1.08) saturate(1.14) brightness(1.02); /* realistik rejimdə JS ləğv edir */ position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 [hidden] { display: none !important; }
 
 /* HUD */
+#cine { position: fixed; inset: 0; pointer-events: none; display: none; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 58%, rgba(0,0,0,.34) 100%); }
+body.real #cine { display: block; }
 #hud { position: fixed; inset: 0; pointer-events: none; }
 #info { position: absolute; top: 12px; left: 14px; padding: 8px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 14px; line-height: 1.35; pointer-events: auto; cursor: pointer; }
 #info b { color: var(--amber); letter-spacing: 0.08em; }
@@ -78,6 +80,12 @@ body.touch #pingw { position: fixed; left: 50%; top: 50%; transform: translate(-
 #pingw b { color: var(--amber); margin-right: 4px; }
 #pingw small { grid-column: 1 / -1; color: var(--dim); font-size: 12px; }
 
+#acc textarea { width: 100%; box-sizing: border-box; margin: 6px 0; padding: 8px; font: 13px monospace; color: var(--ink); background: rgba(255,255,255,.06); border: 1px solid var(--line); border-radius: 8px; }
+#acc-msg { min-height: 1.2em; }
+#acc-msg.bad { color: #ff7b72; } #acc-msg.good { color: #6fdc8c; }
+#plist .prow { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+#plist .prow button { padding: 6px 10px; margin-left: 6px; font: 700 14px var(--font); color: var(--ink); background: rgba(255,255,255,.08); border: 1px solid var(--line); border-radius: 7px; cursor: pointer; }
+#plist .prow button.rep { color: #ff9a92; } #plist .prow button:disabled { opacity: .5; }
 #roomlist { display: flex; flex-direction: column; gap: 5px; margin: 4px 0 10px; max-height: 150px; overflow-y: auto; }
 #roomlist button { display: flex; justify-content: space-between; gap: 8px; padding: 8px 10px; font: 700 15px var(--font); color: var(--ink); background: rgba(255,255,255,.06); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; text-align: left; }
 #roomlist button:disabled { opacity: .45; cursor: default; }
@@ -242,6 +250,8 @@ body.touch .fsbtn { right: calc(max(14px, env(safe-area-inset-right, 0px)) + 78p
 @media (max-height: 520px) { .wgrid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; } .wc { padding: 6px; } .wc .st { height: 9px; } .wc .st em { font-size: 7px; line-height: 9px; } #loadout h2 { margin: 0 0 4px; } }
 #tg { right: max(14px, env(safe-area-inset-right, 0px)); }
 #tp { right: max(14px, env(safe-area-inset-right, 0px)); top: 224px; z-index: 6; background: rgba(78,163,255,.35); border-color: rgba(78,163,255,.8); }
+#tx { right: max(14px, env(safe-area-inset-right, 0px)); top: 288px; z-index: 6; background: rgba(120,200,120,.3); border-color: rgba(120,200,120,.8); }
+#tu { right: max(14px, env(safe-area-inset-right, 0px)); top: 96px; z-index: 6; line-height: 1.1; }
 #tw { right: max(14px, env(safe-area-inset-right, 0px)); top: 160px; z-index: 6; background: rgba(255,183,3,.35); border-color: rgba(255,183,3,.8); line-height: 1.1; }
 #tj { right: calc(max(30px, env(safe-area-inset-right, 0px)) + 112px); bottom: max(52px, env(safe-area-inset-bottom, 0px)); }
 #ta { right: calc(max(30px, env(safe-area-inset-right, 0px)) + 14px); bottom: calc(max(36px, env(safe-area-inset-bottom, 0px)) + 112px); }
@@ -295,6 +305,7 @@ body.editing .sel { outline: 3px solid var(--amber) !important; background-color
 </head>
 <body>
 <canvas id="c"></canvas>
+<div id="cine"></div>
 
 <button id="fsbtn" class="fsbtn" type="button" title="Tam ekran">⛶</button>
 <div id="hint"></div>
@@ -354,6 +365,8 @@ body.editing .sel { outline: 3px solid var(--amber) !important; background-color
     <div class="tb mini" id="tg" role="button">FIRLAT</div>
     <div class="tb mini" id="tw" role="button">SİLAH<br>DƏYİŞ</div>
     <div class="tb mini" id="tp" role="button">ÇAT</div>
+    <div class="tb mini" id="tx" role="button">YAZI</div>
+    <div class="tb mini" id="tu" role="button">OYUN-<br>ÇULAR</div>
   </div>
 </div>
 <div id="rotate" class="screen"><div class="box" style="text-align:center"><h2 style="margin:0 0 6px;font-size:28px">Telefonu üfüqi çevirin</h2><p class="sub" style="margin:0">Oyun yalnız üfüqi vəziyyətdə rahat oynanır.</p></div></div>
@@ -388,6 +401,7 @@ body.editing .sel { outline: 3px solid var(--amber) !important; background-color
     <button class="alt" id="go" type="submit">Otaq koduyla qoşul / yeni otaq</button>
     <label>Açıq otaqlar (6 saniyədən bir yenilənir)</label>
     <div id="roomlist"></div>
+    <button class="alt" id="open-acc" type="button">Hesab · giriş</button>
     <button class="alt" id="open-prog" type="button">Tapşırıqlar · rütbə · dəri</button>
     <button class="alt" id="open-settings" type="button">Ayarlar</button>
     <p class="hint touchonly">Telefonda: solda joystik, sağda ekranı sürüşdürərək ətrafa baxın, düymələrlə atəş edin. Telefonu üfüqi tutun.</p>
@@ -429,6 +443,7 @@ body.editing .sel { outline: 3px solid var(--amber) !important; background-color
     <h2>Fasilə</h2>
     <p>Davam etmək üçün ekrana klikləyin</p>
     <button class="go" id="invite" type="button" style="font-size:18px">Dəvət linkini kopyala</button>
+    <button class="alt" id="pause-plist" type="button">Oyunçular (sus, şikayət)</button>
     <button class="alt" id="pause-settings" type="button">Ayarlar</button>
     <button class="alt" id="pause-menu" type="button">Seçim ekranına qayıt</button>
     <p id="invlink" class="hint" style="user-select:text;word-break:break-all"></p>
@@ -445,6 +460,53 @@ body.editing .sel { outline: 3px solid var(--amber) !important; background-color
 </div>
 
 <div id="toasts"></div>
+<div id="acc" class="screen" hidden>
+  <div class="box">
+    <h2>Hesab</h2>
+    <div id="acc-out">
+      <p class="hint">Hesab açsan rütbən, dərilərin və tapşırıqların serverdə saxlanır, başqa cihazdan da daxil ola bilərsən.</p>
+      <label for="acc-name">Ad (3-14 simvol)</label>
+      <input id="acc-name" type="text" maxlength="14" autocomplete="username">
+      <label for="acc-pass">Parol (min. 6 simvol)</label>
+      <input id="acc-pass" type="password" maxlength="64" autocomplete="current-password">
+      <button class="go" id="acc-login" type="button">Daxil ol</button>
+      <button class="alt" id="acc-reg" type="button">Yeni hesab aç</button>
+      <button class="alt" id="acc-forgot" type="button">Parolu unutdum</button>
+      <div id="acc-reset" hidden>
+        <p class="hint">Hesab açanda verilən bərpa kodu ilə yeni parol təyin et.</p>
+        <label for="rs-name">Ad</label><input id="rs-name" type="text" maxlength="14">
+        <label for="rs-code">Bərpa kodu</label><input id="rs-code" type="text" maxlength="24" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off">
+        <label for="rs-pass">Yeni parol (min. 6 simvol)</label><input id="rs-pass" type="password" maxlength="64" autocomplete="new-password">
+        <button class="go" id="rs-go" type="button">Parolu dəyiş</button>
+      </div>
+    </div>
+    <div id="acc-in" hidden>
+      <p>Daxil olmusan: <b id="acc-who"></b></p>
+      <button class="alt" id="acc-newrc" type="button">Yeni bərpa kodu yarat</button>
+      <button class="alt" id="acc-logout" type="button">Çıx</button>
+    </div>
+    <div id="acc-rc" hidden>
+      <p><b>Bərpa kodun (yalnız indi göstərilir):</b></p>
+      <p id="acc-rc-code" style="font:700 20px monospace;letter-spacing:.06em;user-select:text"></p>
+      <p class="hint">Parolu unutsan bu kodla yeni parol təyin edə bilərsən. Təhlükəsiz yerdə saxla, kimsəyə vermə.</p>
+      <button class="alt" id="acc-rc-copy" type="button">Bərpa kodunu kopyala</button>
+    </div>
+    <p id="acc-msg" class="hint" role="status"></p>
+    <h3>Ehtiyat kodu</h3>
+    <p class="hint">Rütbəni və dəriləri kod şəklində saxla və ya başqa cihaza köçür. Server sıfırlansa belə itirmirsən.</p>
+    <button class="alt" id="acc-copy" type="button">Kodu kopyala</button>
+    <textarea id="acc-code" rows="3" placeholder="Kodu bura yapışdır"></textarea>
+    <button class="alt" id="acc-import" type="button">Kodu yüklə</button>
+    <button class="go" id="acc-close" type="button">Bağla</button>
+  </div>
+</div>
+<div id="plist" class="screen" hidden>
+  <div class="box">
+    <h2>Oyunçular</h2>
+    <div id="plist-body"></div>
+    <button class="go" id="plist-close" type="button">Bağla</button>
+  </div>
+</div>
 <div id="tut" class="screen" hidden>
   <div class="box">
     <small id="tut-step"></small>
@@ -492,6 +554,8 @@ body.editing .sel { outline: 3px solid var(--amber) !important; background-color
       <label class="chk"><input type="checkbox" id="s-ginvx"><span>Giroskop: sağ-sol tərsinə</span></label>
       <label class="chk"><input type="checkbox" id="s-ginvy"><span>Giroskop: yuxarı-aşağı tərsinə</span></label>
       <h3>Qrafika</h3>
+      <label class="chk"><input type="checkbox" id="s-real"><span>Realistik görünüş (filmik işıq, material detalı)</span></label>
+      <p class="hint">Dəyişiklik oyundan çıxıb menyuya qayıdanda tətbiq olunur. Çox zəif telefonda söndür.</p>
       <label for="s-gfx">Qrafika keyfiyyəti</label>
       <select id="s-gfx"><option value="0">Yüksək (standart)</option><option value="auto">Avtomatik (donarsa aşağı salır)</option><option value="1">Orta (kölgəsiz)</option><option value="2">Aşağı</option><option value="3">Ən aşağı (ən sürətli)</option></select>
       <p class="hint" id="s-gfx-hint"></p>

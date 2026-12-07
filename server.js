@@ -85,11 +85,241 @@ const TYPES = {
   '.ico': 'image/x-icon'
 };
 
+
+/* ---------------- Hesablar, qadağalar ---------------- */
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const ACC_FILE = path.join(DATA_DIR, 'accounts.json');
+const GIST_ID = process.env.GIST_ID || '';
+const GIST_TOKEN = process.env.GITHUB_TOKEN || '';
+const GIST_API = (process.env.GIST_API || 'https://api.github.com').replace(/\/$/, '');
+const GIST_FILE = 'accounts.json';
+let ACC = { accounts: {}, sessions: {} };
+let accReady = false, accReadyWaiters = [];
+function accIsReady() { return accReady; }
+function setReady() { accReady = true; accReadyWaiters.forEach((f) => f()); accReadyWaiters = []; }
+function whenReady() { return accReady ? Promise.resolve() : new Promise((r) => accReadyWaiters.push(r)); }
+function gistReq(method, urlPath, body) {
+  return new Promise((ok, no) => {
+    const u = new URL(GIST_API + urlPath);
+    const lib = u.protocol === 'http:' ? http : require('https');
+    const data = body ? JSON.stringify(body) : null;
+    const req = lib.request({ method, hostname: u.hostname, port: u.port || (u.protocol === 'http:' ? 80 : 443), path: u.pathname + u.search,
+      headers: Object.assign({ 'User-Agent': 'arena-atisma', Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + GIST_TOKEN }, data ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } : {}) }, (res) => {
+      let b = '';
+      res.on('data', (d) => (b += d));
+      res.on('end', () => { if (res.statusCode >= 200 && res.statusCode < 300) { try { ok(JSON.parse(b)); } catch (e) { no(new Error('bad json')); } } else no(new Error('HTTP ' + res.statusCode)); });
+    });
+    req.setTimeout(15000, () => req.destroy(new Error('timeout')));
+    req.on('error', no);
+    if (data) req.write(data);
+    req.end();
+  });
+}
+function loadLocal() {
+  try { ACC = Object.assign({ accounts: {}, sessions: {} }, JSON.parse(fs.readFileSync(ACC_FILE, 'utf8'))); } catch (e) {}
+}
+async function loadGist() {
+  try {
+    const g = await gistReq('GET', '/gists/' + GIST_ID);
+    const f = g.files && g.files[GIST_FILE];
+    let txt = f ? f.content : '';
+    if (f && f.truncated && f.raw_url) { const u = new URL(f.raw_url); txt = await new Promise((ok, no) => (u.protocol === 'http:' ? http : require('https')).get(u, { headers: { 'User-Agent': 'arena-atisma', Authorization: 'Bearer ' + GIST_TOKEN } }, (res) => { let b = ''; res.on('data', (d) => (b += d)); res.on('end', () => ok(b)); }).on('error', no)); }
+    if (txt && txt.trim()) ACC = Object.assign({ accounts: {}, sessions: {} }, JSON.parse(txt));
+    gistLoaded = true;
+    console.log('Hesablar GitHub Gist-dən yükləndi (' + Object.keys(ACC.accounts).length + ').');
+    setReady();
+  } catch (e) {
+    console.log('Gist oxunmadı (' + e.message + '), 30 saniyəyə yenidən cəhd.');
+    setTimeout(loadGist, +process.env.GIST_RETRY_MS || 30000).unref();
+  }
+}
+let gistLoaded = false, gistBusy = false, gistDirty = false;
+async function pushGist() {
+  if (gistBusy) { gistDirty = true; return; }
+  gistBusy = true; gistDirty = false;
+  try { await gistReq('PATCH', '/gists/' + GIST_ID, { files: { [GIST_FILE]: { content: JSON.stringify(ACC) } } }); }
+  catch (e) { console.log('Gist yazılmadı: ' + e.message); gistDirty = true; }
+  gistBusy = false;
+  if (gistDirty) setTimeout(pushGist, 8000).unref();
+}
+if (GIST_ID && GIST_TOKEN) { loadGist(); } else { loadLocal(); setReady(); }
+let accTimer = null;
+function accSave(now) {
+  const run = () => {
+    accTimer = null;
+    if (GIST_ID && GIST_TOKEN) { if (gistLoaded) pushGist(); return; } // yüklənməyibsə üzərinə yazma
+    try { fs.mkdirSync(DATA_DIR, { recursive: true }); const tmp = ACC_FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(ACC)); fs.renameSync(tmp, ACC_FILE); } catch (e) {}
+  };
+  if (now) { if (accTimer) clearTimeout(accTimer); run(); return; }
+  if (!accTimer) accTimer = setTimeout(run, +process.env.ACC_SAVE_MS || (GIST_ID ? 6000 : 2000));
+}
+const NAME_RE = /^[\p{L}\p{N}_-]{3,14}$/u;
+const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+const rateMap = new Map();
+function rateOk(key, max, ms) {
+  const now = Date.now();
+  let r = rateMap.get(key);
+  if (!r || now > r[1]) { r = [0, now + ms]; rateMap.set(key, r); }
+  r[0]++;
+  return r[0] <= max;
+}
+setInterval(() => { const now = Date.now(); for (const [k, r] of rateMap) if (now > r[1]) rateMap.delete(k); for (const [k, t] of BANS) if (now > t) BANS.delete(k); }, 60000).unref();
+function ipOf(req) {
+  const f = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return f || (req.socket && req.socket.remoteAddress) || '?';
+}
+const BANS = new Map(); // ip və ya hesab adı -> bitmə vaxtı
+const BAN_MS = 10 * 60 * 1000;
+function newRecovery() {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const b = crypto.randomBytes(16); let c = '';
+  for (let i = 0; i < 16; i++) { c += A[b[i] % A.length]; if (i % 4 === 3 && i < 15) c += '-'; }
+  return c;
+}
+const normRc = (x) => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const MIGRATE_CAP = 8000, QUEST_DAY = 1200;
+// Serverin gördüyü hadisələr XP üçün "büdcə" yaradır (qətl, mərhələ, matç). Müştəri bundan artıq XP yaza bilməz.
+function awardAllow(p, n) {
+  if (!p || p.bot || !p.acc) return;
+  const a = ACC.accounts[p.acc];
+  if (a) a.earn = (a.earn || 0) + n;
+}
+function checkXp(a, prog) {
+  const now = Date.now();
+  const xpIn = Math.max(0, Math.min(1000000, Math.floor(Number(prog.xp) || 0)));
+  const base = a.xpOk || 0;
+  let accepted;
+  if (!a.mig) { a.mig = 1; accepted = Math.min(xpIn, MIGRATE_CAP); }
+  else {
+    const day = Math.floor(now / 86400000);
+    if (a.qDay !== day) { a.qDay = day; a.qUsed = 0; }
+    const earned = Math.max(0, (a.earn || 0) - (a.earnUsed || 0));
+    const room = earned + Math.max(0, QUEST_DAY - (a.qUsed || 0));
+    accepted = Math.min(xpIn, base + room);
+    const gained = Math.max(0, accepted - base);
+    const fromEarn = Math.min(gained, earned);
+    a.earnUsed = (a.earnUsed || 0) + fromEarn;
+    a.qUsed = (a.qUsed || 0) + (gained - fromEarn);
+  }
+  const fin = Math.max(base, accepted);
+  a.xpOk = fin;
+  return fin;
+}
+function scryptP(pass, salt) {
+  return new Promise((ok, no) => crypto.scrypt(pass, salt, 32, { N: 8192 }, (e, k) => (e ? no(e) : ok(k))));
+}
+function sessionName(tok) {
+  const se = ACC.sessions[sha(tok || '')];
+  if (!se || Date.now() > se.exp) return null;
+  return ACC.accounts[se.n] ? se.n : null;
+}
+function newSession(lc) {
+  const tok = crypto.randomBytes(18).toString('hex');
+  ACC.sessions[sha(tok)] = { n: lc, exp: Date.now() + 30 * 86400000 };
+  const keys = Object.keys(ACC.sessions);
+  if (keys.length > 20000) for (const k of keys.slice(0, 5000)) delete ACC.sessions[k];
+  return tok;
+}
+function accHandle(req, res) {
+  const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+  if (req.method !== 'POST') return send(405, { err: 'POST lazımdır' });
+  const ip = ipOf(req);
+  if (!rateOk('a:' + ip, 40, 60000)) return send(429, { err: 'Çox sorğu, bir az gözlə' });
+  let body = '', big = false;
+  req.on('data', (d) => { if (big) return; body += d; if (body.length > 20000) { big = true; body = ''; send(413, { err: 'Məlumat çox böyükdür' }); } });
+  req.on('end', async () => {
+    if (big) return;
+    let m;
+    try { m = JSON.parse(body); } catch (e) { return send(400, { err: 'Səhv sorğu' }); }
+    if (!m || typeof m !== 'object') return send(400, { err: 'Səhv sorğu' });
+    try {
+      await whenReady();
+      const op = m.op, name = String(m.name || '').trim(), pass = String(m.pass || '');
+      if (op === 'reg') {
+        if (!NAME_RE.test(name)) return send(400, { err: 'Ad 3-14 simvol olmalıdır (hərf, rəqəm, _ və -)' });
+        if (pass.length < 6 || pass.length > 64) return send(400, { err: 'Parol 6-64 simvol olmalıdır' });
+        const lc = name.toLowerCase();
+        if (ACC.accounts[lc]) return send(409, { err: 'Bu ad tutulub' });
+        if (Object.keys(ACC.accounts).length >= 20000) return send(503, { err: 'Qeydiyyat doludur' });
+        if (!rateOk('r:' + ip, 5, 3600000)) return send(429, { err: 'Bu IP-dən çox qeydiyyat' });
+        const salt = crypto.randomBytes(16).toString('hex');
+        const hash = (await scryptP(pass, salt)).toString('hex');
+        const rc = newRecovery(), rsalt = crypto.randomBytes(8).toString('hex');
+        ACC.accounts[lc] = { name, salt, hash, rsalt, rhash: sha(rsalt + normRc(rc)), prog: null, created: Date.now() };
+        const tok = newSession(lc);
+        accSave();
+        return send(200, { ok: 1, tok, name, prog: null, rc });
+      }
+      if (op === 'login') {
+        const lc = name.toLowerCase(), a = ACC.accounts[lc];
+        if (!rateOk('l:' + lc + ':' + ip, 6, 600000)) return send(429, { err: 'Çox səhv cəhd, 10 dəqiqə gözlə' });
+        if (!a) return send(401, { err: 'Ad və ya parol səhvdir' });
+        const h = await scryptP(pass, a.salt);
+        const good = Buffer.from(a.hash, 'hex');
+        if (h.length !== good.length || !crypto.timingSafeEqual(h, good)) return send(401, { err: 'Ad və ya parol səhvdir' });
+        const tok = newSession(lc);
+        accSave();
+        return send(200, { ok: 1, tok, name: a.name, prog: a.prog });
+      }
+      if (op === 'reset') {
+        const rl = name.toLowerCase(), ra = ACC.accounts[rl];
+        if (!rateOk('x:' + rl + ':' + ip, 5, 3600000)) return send(429, { err: 'Çox cəhd, 1 saat gözlə' });
+        if (pass.length < 6 || pass.length > 64) return send(400, { err: 'Yeni parol 6-64 simvol olmalıdır' });
+        if (!ra || !ra.rhash) return send(401, { err: 'Ad və ya bərpa kodu səhvdir' });
+        const gotH = Buffer.from(sha(ra.rsalt + normRc(m.rcode)), 'hex'), wantH = Buffer.from(ra.rhash, 'hex');
+        if (gotH.length !== wantH.length || !crypto.timingSafeEqual(gotH, wantH)) return send(401, { err: 'Ad və ya bərpa kodu səhvdir' });
+        ra.salt = crypto.randomBytes(16).toString('hex');
+        ra.hash = (await scryptP(pass, ra.salt)).toString('hex');
+        const rc2 = newRecovery(); ra.rsalt = crypto.randomBytes(8).toString('hex'); ra.rhash = sha(ra.rsalt + normRc(rc2));
+        for (const k of Object.keys(ACC.sessions)) if (ACC.sessions[k].n === rl) delete ACC.sessions[k];
+        const tok = newSession(rl);
+        accSave();
+        return send(200, { ok: 1, tok, name: ra.name, prog: ra.prog, rc: rc2 });
+      }
+      const lc = sessionName(String(m.tok || ''));
+      if (!lc) return send(401, { err: 'Sessiya bitib, yenidən daxil ol', gone: 1 });
+      const a = ACC.accounts[lc];
+      if (op === 'load') return send(200, { ok: 1, name: a.name, prog: a.prog, hasRc: !!a.rhash });
+      if (op === 'newrc') {
+        if (!rateOk('n:' + lc, 5, 3600000)) return send(429, { err: 'Çox cəhd' });
+        const rc3 = newRecovery(); a.rsalt = crypto.randomBytes(8).toString('hex'); a.rhash = sha(a.rsalt + normRc(rc3));
+        accSave();
+        return send(200, { ok: 1, rc: rc3 });
+      }
+      if (op === 'save') {
+        if (!rateOk('s:' + lc, 30, 60000)) return send(429, { err: 'Çox tez' });
+        const pj = JSON.stringify(m.prog);
+        if (!m.prog || typeof m.prog !== 'object' || pj.length > 8000) return send(400, { err: 'Məlumat səhvdir' });
+        const fin = checkXp(a, m.prog);
+        a.prog = Object.assign({}, m.prog, { xp: fin }); a.ts = Date.now();
+        accSave();
+        return send(200, { ok: 1, xp: fin });
+      }
+      if (op === 'logout') { delete ACC.sessions[sha(m.tok)]; accSave(); return send(200, { ok: 1 }); }
+      return send(400, { err: 'Naməlum əməliyyat' });
+    } catch (e) { return send(500, { err: 'Server xətası' }); }
+  });
+}
+function kickPlayer(room, p, text) {
+  const conn = p.conn;
+  BANS.set(conn.ip || '?', Date.now() + BAN_MS);
+  if (p.acc) BANS.set('a:' + p.acc, Date.now() + BAN_MS);
+  try { conn.send({ t: 'kicked', text: text || 'Digər oyunçuların şikayəti ilə otaqdan çıxarıldın. 10 dəqiqə qoşula bilməzsən.' }); } catch (e) {}
+  room.broadcast({ t: 'msg', text: p.name + ' şikayətlərlə otaqdan çıxarıldı' });
+  conn.left = true;
+  room.remove(p);
+  conn.player = null; conn.room = null;
+  setTimeout(() => { try { conn.socket.destroy(); } catch (e) {} }, 300);
+}
+process.on('SIGTERM', () => { accSave(true); process.exit(0); });
+process.on('SIGINT', () => { accSave(true); process.exit(0); });
+
 const server = http.createServer((req, res) => {
   let p;
   try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); }
   catch (e) { res.writeHead(400); return res.end(); }
   if (p === '/health') { res.writeHead(200); return res.end('ok'); }
+  if (p === '/api/acc') return accHandle(req, res);
   if (p === '/rooms') {
     const list = [];
     for (const [code, r] of rooms) {
@@ -202,6 +432,7 @@ server.on('upgrade', (req, socket) => {
   socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n' +
     'Sec-WebSocket-Accept: ' + accept + '\r\n\r\n');
   const conn = new Conn(socket);
+  conn.ip = ipOf(req);
   conn.onmessage = (raw) => onMessage(conn, raw);
   conn.onclose = () => onClose(conn);
 });
@@ -680,6 +911,7 @@ class Room {
     this.endAt = Date.now() + END_MS;
     this.waveAt = 0;
     this.broadcast({ t: 'end', text, ms: END_MS });
+    for (const q of this.players.values()) awardAllow(q, 120);
   }
 
   /* ---- atəş ---- */
@@ -810,6 +1042,7 @@ class Room {
     else if (this.mode === 'br') this.brBotDrop(victim);
     victim.deaths++;
     if (attacker !== victim) attacker.kills++;
+    if (attacker !== victim && !attacker.bot) awardAllow(attacker, victim.bot && victim.zt != null ? (victim.zt === 4 ? 50 : 4) : 15);
     if (this.mode === 'zombie' && victim.bot && !attacker.bot) { attacker.wk++; this.addPts(attacker, (ZPTS[victim.zt] || 10) + (head ? 5 : 0)); }
     if (this.mode === 'tdm' && attacker.team in this.score) this.score[attacker.team]++;
     this.broadcast({ t: 'kill', k: attacker.id, v: victim.id, w: wid, head: !!head });
@@ -825,6 +1058,7 @@ class Room {
       }
     } else {
       victim.respawnAt = (this.mode === 'coop' || this.mode === 'zombie' || this.mode === 'br') ? 0 : Date.now() + RESPAWN_MS;
+      awardAllow(victim, 60);
       if (this.mode === 'br' && victim.conn) victim.conn.send({ t: 'brdead', place: this.entities().length + 1, k: attacker.kills });
       if (this.mode === 'zombie') { this.graves.set(victim.id, { x: victim.x, z: victim.z, prog: 0, last: 0 }); this.broadcast({ t: 'grave', id: victim.id, a: 1, x: r1(victim.x), z: r1(victim.z), name: victim.name }); }
       if (!this.map.loot) { victim.needsPick = true; victim.pickFromDeath = true; victim.ready = false; victim.pickDeadline = Date.now() + RESPAWN_MS + PICK_WAIT_MS; }
@@ -1208,6 +1442,7 @@ class Room {
         for (const p of this.players.values()) if (p.alive) this.addPts(p, 50);
         const rows = [...this.players.values()].sort((a, b) => b.wk - a.wk).map((p) => [p.name, p.wk, p.pts | 0]);
         this.broadcast({ t: 'wavesum', n: this.wave, rows });
+        for (const q of this.players.values()) awardAllow(q, 10 + 5 * this.wave);
       }
       this.waveAt = now + (this.wave === 0 ? 20000 : 18000);
       const secs = Math.round((this.waveAt - now) / 1000);
@@ -1435,7 +1670,13 @@ function onMessage(conn, raw) {
       rr.resume(conn, gp);
       return;
     }
-    const name = String(m.name || '').trim().slice(0, 14) || 'Oyunçu';
+    let name = String(m.name || '').trim().slice(0, 14) || 'Oyunçu';
+    const banT = Math.max(BANS.get(conn.ip || '?') || 0, 0);
+    if (banT > Date.now()) { conn.send({ t: 'error', text: 'Şikayətlərə görə müvəqqəti qadağansan (' + Math.ceil((banT - Date.now()) / 60000) + ' dəq).' }); return; }
+    let accLc = m.at ? sessionName(String(m.at)) : null;
+    if (accLc) name = ACC.accounts[accLc].name;
+    else if (ACC.accounts[name.toLowerCase()]) { conn.send({ t: 'error', text: 'Bu ad qeydiyyatlı hesabındır. Daxil ol və ya başqa ad seç.' }); return; }
+    if (accLc && (BANS.get('a:' + accLc) || 0) > Date.now()) { conn.send({ t: 'error', text: 'Hesabın müvəqqəti qadağandır.' }); return; }
     let code = sanitizeCode(m.room);
     let room = code ? rooms.get(code) : null;
     if (!room) {
@@ -1451,6 +1692,7 @@ function onMessage(conn, raw) {
     }
     const np = room.add(conn, name);
     if (np) {
+      np.acc = accLc;
       const sk = String(m.sk || 'default').replace(/[^a-z]/g, '').slice(0, 12) || 'default';
       np.sk = sk;
       np.att = ['none', 'grip', 'mag', 'laser'].includes(m.att) ? m.att : 'none';
@@ -1523,8 +1765,23 @@ function onMessage(conn, raw) {
   } else if (m.t === 'shoot') {
     room.handleShoot(p, m);
   } else if (m.t === 'chat') {
-    const text = String(m.text || '').trim().slice(0, 80);
-    if (text) room.broadcast({ t: 'chat', id: p.id, name: p.name, text });
+    const now = Date.now();
+    p.chatT = (p.chatT || []).filter((t) => now - t < 10000);
+    if (p.chatT.length >= 5) { p.conn.send({ t: 'msg', text: 'Çox tez yazırsan, bir az gözlə' }); return; }
+    const text = String(m.text || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80);
+    if (!text) return;
+    p.chatT.push(now);
+    room.broadcast({ t: 'chat', id: p.id, name: p.name, text });
+  } else if (m.t === 'report') {
+    const tg = room.players.get(m.id | 0);
+    if (!tg || tg === p || tg.bot || tg.ghostUntil) return;
+    tg.reports = tg.reports || new Set();
+    if (tg.reports.has(p.id)) return;
+    tg.reports.add(p.id);
+    p.conn.send({ t: 'msg', text: 'Şikayət göndərildi: ' + tg.name });
+    let humans = 0;
+    for (const q of room.players.values()) if (!q.bot && !q.ghostUntil) humans++;
+    if (tg.reports.size >= Math.max(3, Math.ceil(humans * 0.5))) kickPlayer(room, tg);
   }
 }
 
@@ -1548,4 +1805,4 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log('\nİnternet üzərindən dostlarla oynamaq üçün README.md faylına baxın.');
 });
 
-module.exports = { server, rooms };
+module.exports = { server, rooms, ACC, BANS, awardAllow, accIsReady };

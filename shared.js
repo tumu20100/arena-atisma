@@ -46,7 +46,7 @@
   }
 
   function newMap(id, half, name) {
-    return { id: id, name: name, half: half, boxes: [], spawns: [], houses: [], lootSpots: [], loot: false };
+    return { id: id, name: name, half: half, boxes: [], spawns: [], houses: [], openings: [], lootSpots: [], loot: false };
   }
   function addBox(m, cx, cz, w, d, y1, o) {
     o = o || {};
@@ -103,6 +103,7 @@
     }
     function wall(ax, fixed, a0, a1, ops, c) {
       ops.sort(function (p, q) { return p.at - q.at; });
+      ops.forEach(function (o) { m.openings.push({ ax: ax, f: fixed, at: o.at, w: o.w, t: o.type, hi: m.houses.length - 1 }); });
       var cur = a0;
       ops.forEach(function (o) {
         var o0 = o.at - o.w / 2, o1 = o.at + o.w / 2;

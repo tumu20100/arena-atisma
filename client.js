@@ -35,13 +35,25 @@
   }
 
   /* ======================= Renderer və səhnələr ======================= */
+  // Rəng boru kəməri: hex rənglər xətti fəzaya çevrilir, çıxış sRGB + filmik ton xəritəsi (real kamera kimi kontrast)
+  var REAL = store.get('arena-real', '1') !== '0';
+  var BUMP = REAL && store.get('arena-bump', IS_TOUCH ? '0' : '1') !== '0';
+  if (REAL) (function () {
+    var sh = THREE.Color.prototype.setHex;
+    THREE.Color.prototype.setHex = function (hex) { sh.call(this, hex); return this.convertSRGBToLinear(); };
+    var CT = THREE.CanvasTexture;
+    THREE.CanvasTexture = function () { var t = new (Function.prototype.bind.apply(CT, [null].concat([].slice.call(arguments))))(); t.encoding = THREE.sRGBEncoding; return t; };
+    THREE.CanvasTexture.prototype = CT.prototype;
+  })();
   var canvas = $('c');
+  if (REAL) { canvas.style.filter = 'none'; document.body.classList.add('real'); }
   var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_TOUCH ? 1.5 : 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false; // kölgə xəritəsi hər 2-ci kadrda və ya günəş qutusu hərəkət edəndə yenilənir
   renderer.autoClear = false; // iki keçid: dünya, sonra silah
+  if (REAL) { renderer.outputEncoding = THREE.sRGBEncoding; renderer.toneMapping = store.get('arena-tm', '1') !== '0' ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping; renderer.toneMappingExposure = 0.9; }
   var maxAniso = 4;
   try { maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy()); } catch (e) {}
 
@@ -66,10 +78,10 @@
   vmScene.add(vmFill);
 
   /* ---- işıq ---- */
-  var hemi = new THREE.HemisphereLight(0xdbeaff, 0x8c7a62, 0.8);
+  var hemi = new THREE.HemisphereLight(0xcfe0ff, 0x7a6a55, REAL ? 0.55 : 0.8);
   scene.add(hemi);
   var SUN_POS = new THREE.Vector3(-25, 40, 15);
-  var sun = new THREE.DirectionalLight(0xfff0d6, 0.95);
+  var sun = new THREE.DirectionalLight(0xffe8c4, REAL ? 1.55 : 0.95);
   sun.position.copy(SUN_POS);
   sun.castShadow = true;
   sun.shadow.mapSize.set(IS_TOUCH ? 1024 : 2048, IS_TOUCH ? 1024 : 2048);
@@ -241,13 +253,70 @@
     }
   });
 
-  function lambert(tex) { return new THREE.MeshLambertMaterial({ map: tex }); }
+  // Tekstura rəngindən yüksəklik (bump) xəritəsi: çatlar, tikişlər, qrunt dənələri işığa reaksiya verir
+  function bumpOf(tex) {
+    var src = tex.image, c = document.createElement('canvas');
+    c.width = src.width; c.height = src.height;
+    var g = c.getContext('2d');
+    try { g.filter = 'grayscale(1) contrast(1.3) blur(0.8px)'; } catch (e) {}
+    g.drawImage(src, 0, 0);
+    var t = new THREE.CanvasTexture(c);
+    t.encoding = THREE.LinearEncoding;
+    t.wrapS = tex.wrapS; t.wrapT = tex.wrapT; t.anisotropy = tex.anisotropy;
+    return t;
+  }
+  function grassMat(tex) { var m = lambert(tex, 0x0a0a0a, 3, 0.45); if (REAL) m.color.setRGB(0.52, 0.55, 0.42); return m; }
+  function lambert(tex, spec, shin, bump) {
+    if (!REAL) return new THREE.MeshLambertMaterial({ map: tex });
+    var o = { map: tex, specular: spec == null ? 0x1c1c1c : spec, shininess: shin || 14 };
+    if (BUMP) { o.bumpMap = bumpOf(tex); o.bumpScale = bump == null ? 0.6 : bump; }
+    return new THREE.MeshPhongMaterial(o);
+  }
   var matsByKind = {
-    crate: lambert(tWood), mil: lambert(tMil), bunker: lambert(tBunker), pillar: lambert(tPillar),
-    cont0: lambert(tCont[0]), cont1: lambert(tCont[1]), cont2: lambert(tCont[2]),
-    wall: lambert(tWall), city: lambert(tWindows)
+    crate: lambert(tWood, 0x1a1208, 8, 0.9), mil: lambert(tMil, 0x242a1c, 20), bunker: lambert(tBunker, 0x202020, 10, 0.7), pillar: lambert(tPillar),
+    cont0: lambert(tCont[0], 0x5a5a5a, 46, 0.7), cont1: lambert(tCont[1], 0x5a5a5a, 46, 0.7), cont2: lambert(tCont[2], 0x5a5a5a, 46, 0.7),
+    wall: lambert(tWall, 0x202428, 14, 0.7), city: lambert(tWindows, 0x666c74, 60, 0.4)
   };
 
+  // Uzaq şəhər üçün fasad teksturaları: mərtəbələr, şüşə, yanan pəncərələr
+  var cityReal = null, cityRoof = null;
+  function cityRoofMat() { return cityRoof || (cityRoof = new THREE.MeshLambertMaterial({ color: 0x4c5056 })); }
+  function cityMats() {
+    if (cityReal) return cityReal;
+    cityReal = [['#8d949c', '#3c4f63', 301], ['#a39b8c', '#2f3d4a', 302], ['#6f7983', '#23394d', 303], ['#b4b6b8', '#47596b', 304]].map(function (v) {
+      var t = canvasTex(256, function (g, s) {
+        var r = rng(v[2]);
+        g.fillStyle = v[0]; g.fillRect(0, 0, s, s);
+        for (var y = 0; y < 8; y++) for (var x = 0; x < 8; x++) {
+          var lit = r() < 0.2, wx = x * 32 + 4, wy = y * 32 + 6;
+          var gr = g.createLinearGradient(wx, wy, wx, wy + 20);
+          if (lit) { gr.addColorStop(0, '#ffe7a8'); gr.addColorStop(1, '#e9b866'); }
+          else { gr.addColorStop(0, v[1]); gr.addColorStop(0.5, '#9db6c8'); gr.addColorStop(0.55, v[1]); gr.addColorStop(1, '#16212c'); }
+          g.fillStyle = gr; g.fillRect(wx, wy, 24, 20);
+        }
+        g.fillStyle = 'rgba(0,0,0,.28)';
+        for (var f = 0; f < 8; f++) g.fillRect(0, f * 32 + 27, s, 3);
+        dots(g, s, 900, 0.1, r, false);
+      });
+      return lambert(t, 0x555b62, 40, 0.35);
+    });
+    return cityReal;
+  }
+  // Təpələr: kələ-kötür, qayalıq və qarlı zirvə
+  function noiseMountain(rr, hh, seed) {
+    var ge = new THREE.ConeGeometry(rr, hh, 14, 8), p = ge.attributes.position, cols = new Float32Array(p.count * 3), col = new THREE.Color(), rock = new THREE.Color(0x6d6f72), base = new THREE.Color(0x56664c), snow = new THREE.Color(0xf2f5f7);
+    for (var i = 0; i < p.count; i++) {
+      var y = p.getY(i), t = (y + hh / 2) / hh;
+      var n = Math.sin(p.getX(i) * 0.31 + seed) * Math.cos(p.getZ(i) * 0.27 + seed * 1.7) + Math.sin(y * 0.4 + seed);
+      var k = 1 + n * 0.11 * (1 - t * 0.5);
+      p.setXYZ(i, p.getX(i) * k, y + n * 1.2, p.getZ(i) * k);
+      if (t < 0.38) col.copy(base).lerp(rock, t / 0.38); else if (t < 0.72) col.copy(rock); else col.copy(rock).lerp(snow, Math.min(1, (t - 0.72) / 0.12));
+      var sh = 0.88 + (n + 2) * 0.05; cols[i * 3] = col.r * sh; cols[i * 3 + 1] = col.g * sh; cols[i * 3 + 2] = col.b * sh;
+    }
+    ge.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    ge.computeVertexNormals();
+    return ge;
+  }
   // UV-ləri üzün real ölçüsünə uyğunlaşdırır, tekstura uzanmır
   function scaledBox(w, h, d, tile) {
     var g = new THREE.BoxGeometry(w, h, d);
@@ -293,10 +362,14 @@
     }, true);
   }
   var sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: softTex('rgba(255,246,220,1)', 'rgba(255,220,150,0)'), blending: THREE.AdditiveBlending,
+    map: REAL ? canvasTex(128, function (g, s) {
+      var gr = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+      gr.addColorStop(0, 'rgba(255,252,240,1)'); gr.addColorStop(0.1, 'rgba(255,248,228,0.95)'); gr.addColorStop(0.28, 'rgba(255,232,176,0.22)'); gr.addColorStop(1, 'rgba(255,220,150,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, s, s);
+    }, true) : softTex('rgba(255,246,220,1)', 'rgba(255,220,150,0)'), blending: THREE.AdditiveBlending,
     transparent: true, depthWrite: false, fog: false
   }));
-  sunSprite.scale.set(110, 110, 1);
+  sunSprite.scale.set(REAL ? 70 : 110, REAL ? 70 : 110, 1);
   sunSprite.position.copy(SUN_POS).normalize().multiplyScalar(200);
   skyGroup.add(sunSprite);
 
@@ -329,13 +402,14 @@
   var SUN_COL = 0xfff0d6;
   function setAtmos(id) {
     var town = id === 'town';
-    var col = town ? 0x1c2226 : HORIZON;
+    var col = town ? (REAL ? 0x1a2436 : 0x1c2226) : HORIZON;
     scene.background.setHex(col);
+    if (REAL) scene.background.convertLinearToSRGB(); // fon rəngi ton xəritəsindən keçmir: sRGB olaraq saxla
     scene.fog.color.setHex(col);
     skyGroup.visible = !town;
     hemi.color.setHex(town ? 0x6f86a0 : 0xdbeaff); hemi.groundColor.setHex(town ? 0x2a2824 : 0x8c7a62);
-    hemi.intensity = town ? 0.55 : 0.8;
-    sun.color.setHex(town ? 0x9fb4d8 : SUN_COL); sun.intensity = town ? 0.5 : 0.95;
+    hemi.intensity = town ? (REAL ? 1.35 : 0.55) : (REAL ? 0.6 : 0.8);
+    sun.color.setHex(town ? 0x9fb4d8 : SUN_COL); sun.intensity = town ? (REAL ? 1.1 : 0.5) : (REAL ? 1.5 : 0.95);
   }
   var railMat = new THREE.MeshLambertMaterial({ color: 0x2c3138 });
   var marksTex = null;
@@ -345,6 +419,7 @@
   Merger.prototype.add = function (geo, x, y, z) {
     geo.translate(x, y, z);
     var base = this.p.length / 3;
+    if (!geo.index) { var cnt = geo.attributes.position.count, sq = new Array(cnt); for (var q = 0; q < cnt; q++) sq[q] = q; geo.setIndex(sq); }
     var pa = geo.attributes.position.array, na = geo.attributes.normal.array, ua = geo.attributes.uv.array, ia = geo.index.array, k;
     for (k = 0; k < pa.length; k++) this.p.push(pa[k]);
     for (k = 0; k < na.length; k++) this.n.push(na[k]);
@@ -419,11 +494,11 @@
 
   function buildArena(map) {
     var size = map.half * 2 + 4;
-    var outer = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshLambertMaterial({ map: tGround }));
+    var outer = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), lambert(tGround, 0x0c0c0c, 4, 0.9));
     outer.rotation.x = -Math.PI / 2; outer.position.y = -0.06; outer.receiveShadow = true;
     world.add(outer);
     tFloor.repeat.set(size / 8, size / 8);
-    var slab = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshLambertMaterial({ map: tFloor }));
+    var slab = new THREE.Mesh(new THREE.PlaneGeometry(size, size), lambert(tFloor, 0x2a2a2a, 22, 0.55));
     slab.rotation.x = -Math.PI / 2; slab.receiveShadow = true;
     world.add(slab);
     if (marksTex) marksTex.dispose();
@@ -455,21 +530,27 @@
       var a = (i / n) * Math.PI * 2 + (r() - 0.5) * 0.12;
       var rad = 100 + r() * 26;
       var w = 8 + r() * 9, d = 8 + r() * 9, h = 14 + r() * 40;
-      var m = new THREE.Mesh(scaledBox(w, h, d, 6), matsByKind.city);
+      var m = new THREE.Mesh(scaledBox(w, h, d, REAL ? 24 : 6), REAL ? cityMats()[i % 4] : matsByKind.city);
       m.position.set(Math.cos(a) * rad, h / 2 - 0.06, Math.sin(a) * rad);
       m.rotation.y = r() * 3;
       world.add(m);
+      if (REAL) { // dam təfərrüatı: texniki qutu və antena
+        var rb = new THREE.Mesh(new THREE.BoxGeometry(w * 0.35, 1.6, d * 0.3), cityRoofMat());
+        rb.position.set(0, h / 2 + 0.8, 0); m.add(rb);
+        if (i % 3 === 0) { var an = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 6, 5), cityRoofMat()); an.position.set(w * 0.15, h / 2 + 3, d * 0.1); m.add(an); }
+      }
     }
     mountains(rng(102), 20, 150, 30, 40);
   }
 
   function mountains(r, count, baseRad, minR, minH) {
     var mtn = new THREE.MeshLambertMaterial({ color: 0x7e8fa1 });
+    var mtnReal = new THREE.MeshLambertMaterial({ vertexColors: true });
     for (var j = 0; j < count; j++) {
       var a2 = (j / count) * Math.PI * 2 + (r() - 0.5) * 0.2;
       var rad2 = baseRad + r() * 30;
       var rr = minR + r() * 25, hh = minH + r() * 40;
-      var c = new THREE.Mesh(new THREE.ConeGeometry(rr, hh, 6), mtn);
+      var c = new THREE.Mesh(REAL ? noiseMountain(rr, hh, j * 3.1) : new THREE.ConeGeometry(rr, hh, 6), REAL ? mtnReal : mtn);
       c.position.set(Math.cos(a2) * rad2, hh / 2 - 0.06, Math.sin(a2) * rad2);
       c.rotation.y = r() * 3;
       world.add(c);
@@ -554,14 +635,72 @@
       }
     });
     T.leaf = [0x2f5d2a, 0x3b6b2c, 0x264f26].map(function (c) { return new THREE.MeshLambertMaterial({ color: c }); });
+    T.leafD = new THREE.MeshLambertMaterial({ color: 0x4d7a2f });
     islandT = T;
     return T;
   }
 
+  // Evlərə təfərrüat: çərçivə, şüşə, pillə, sökük, baca, dam kənarı (yalnız görünüş, toqquşma dəyişmir)
+  var trimMat = null, glassMat = null, stoneMat = null, roofLipMat = null;
+  function decorateHouses(map, mg, T) {
+    if (!trimMat) {
+      trimMat = new THREE.MeshPhongMaterial({ color: 0xe7e3d6, specular: 0x222222, shininess: 18 });
+      stoneMat = new THREE.MeshPhongMaterial({ color: 0x8c8a84, specular: 0x151515, shininess: 8 });
+      roofLipMat = new THREE.MeshPhongMaterial({ color: 0x4a4a4e, specular: 0x222222, shininess: 14 });
+      glassMat = pbr(0x9cc2d6, 0.1, 0.04, { transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 1.5 });
+    }
+    var TH = 0.4, FT = 0.12;
+    function bx(key, mat, ax, f, a0, a1, y0, y1, depth, cast) {
+      var len = a1 - a0, mid = (a0 + a1) / 2, hh = y1 - y0;
+      var gx = ax === 'x' ? mid : f, gz = ax === 'x' ? f : mid;
+      mg(key, mat, gx, gz, !!cast, true).add(new THREE.BoxGeometry(ax === 'x' ? len : depth, hh, ax === 'x' ? depth : len), gx, (y0 + y1) / 2, gz);
+    }
+    (map.openings || []).forEach(function (o) {
+      var a0 = o.at - o.w / 2, a1 = o.at + o.w / 2, dp = TH + 0.1, h = map.houses[o.hi];
+      if (o.t === 'door') {
+        bx('tr', trimMat, o.ax, o.f, a0 - FT, a0, 0, 2.2 + FT, dp);
+        bx('tr', trimMat, o.ax, o.f, a1, a1 + FT, 0, 2.2 + FT, dp);
+        bx('tr', trimMat, o.ax, o.f, a0 - FT, a1 + FT, 2.2, 2.2 + FT, dp);
+        if (h) {
+          var off = o.f - (o.ax === 'x' ? h.cz : h.cx);
+          if (Math.abs(off) > 1) { // xarici qapı: pillə
+            var sg = off > 0 ? 1 : -1, sf = o.f + sg * (TH / 2 + 0.3);
+            bx('st', stoneMat, o.ax, sf, a0 - 0.35, a1 + 0.35, 0, 0.2, 0.6);
+          }
+        }
+      } else {
+        bx('tr', trimMat, o.ax, o.f, a0 - FT, a0, 1.0 - FT, 2.0 + FT, dp);
+        bx('tr', trimMat, o.ax, o.f, a1, a1 + FT, 1.0 - FT, 2.0 + FT, dp);
+        bx('tr', trimMat, o.ax, o.f, a0 - FT, a1 + FT, 2.0, 2.0 + FT, dp);
+        bx('tr', trimMat, o.ax, o.f, a0 - FT - 0.06, a1 + FT + 0.06, 1.0 - FT, 1.0, dp + 0.16);
+        bx('tr', trimMat, o.ax, o.f, o.at - 0.025, o.at + 0.025, 1.0, 2.0, 0.05);
+        bx('tr', trimMat, o.ax, o.f, a0, a1, 1.5 - 0.025, 1.5 + 0.025, 0.05);
+        bx('gl', glassMat, o.ax, o.f, a0, a1, 1.0, 2.0, 0.025);
+      }
+    });
+    map.houses.forEach(function (h) {
+      var xs0 = h.cx - h.w / 2 - TH / 2 - 0.07, xs1 = h.cx + h.w / 2 + TH / 2 + 0.07, zs0 = h.cz - h.d / 2 - TH / 2 - 0.07, zs1 = h.cz + h.d / 2 + TH / 2 + 0.07;
+      // özül (sökük)
+      bx('st', stoneMat, 'x', h.cz - h.d / 2, xs0, xs1, 0, 0.45, TH + 0.14);
+      bx('st', stoneMat, 'x', h.cz + h.d / 2, xs0, xs1, 0, 0.45, TH + 0.14);
+      bx('st', stoneMat, 'z', h.cx - h.w / 2, zs0, zs1, 0, 0.45, TH + 0.14);
+      bx('st', stoneMat, 'z', h.cx + h.w / 2, zs0, zs1, 0, 0.45, TH + 0.14);
+      // dam kənarı
+      var rx0 = h.cx - (h.w + 0.8) / 2, rx1 = h.cx + (h.w + 0.8) / 2, rz0 = h.cz - (h.d + 0.8) / 2, rz1 = h.cz + (h.d + 0.8) / 2;
+      bx('rl', roofLipMat, 'x', rz0 + 0.05, rx0, rx1, 3.25, 3.45, 0.12);
+      bx('rl', roofLipMat, 'x', rz1 - 0.05, rx0, rx1, 3.25, 3.45, 0.12);
+      bx('rl', roofLipMat, 'z', rx0 + 0.05, rz0, rz1, 3.25, 3.45, 0.12);
+      bx('rl', roofLipMat, 'z', rx1 - 0.05, rz0, rz1, 3.25, 3.45, 0.12);
+      // baca
+      var cxx = h.cx + h.w * 0.28, czz = h.cz - h.d * 0.2;
+      mg('st', stoneMat, cxx, czz, true, true).add(new THREE.BoxGeometry(0.8, 1.7, 0.8), cxx, 3.25 + 0.85, czz);
+      mg('rl', roofLipMat, cxx, czz, true, true).add(new THREE.BoxGeometry(1.0, 0.14, 1.0), cxx, 3.25 + 1.77, czz);
+    });
+  }
   function buildIsland(map) {
     var T = islandTex();
     T.grass.repeat.set(150, 150);
-    var gnd = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), new THREE.MeshLambertMaterial({ map: T.grass }));
+    var gnd = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), grassMat(T.grass));
     gnd.rotation.x = -Math.PI / 2; gnd.receiveShadow = true;
     world.add(gnd);
 
@@ -581,18 +720,41 @@
       else if (b.kind === 'crate') mg('cr', matsByKind.crate, b.cx, b.cz, true, true).add(scaledBox(b.w, hh, b.d, 2), b.cx, cy, b.cz);
       else if (b.kind === 'rock') mg('rk', T.rock, b.cx, b.cz, true, true).add(scaledBox(b.w, hh, b.d, 3), b.cx, cy, b.cz);
       else if (b.kind === 'tree') {
-        var s = 0.85 + b.c * 0.15;
-        mg('bk', T.bark, b.cx, b.cz, true, false).add(new THREE.BoxGeometry(0.5, 3.2, 0.5), b.cx, 1.6, b.cz);
-        var L = mg('lf' + b.c, T.leaf[b.c], b.cx, b.cz, true, false);
-        L.add(new THREE.ConeGeometry(2.1 * s, 2.8 * s, 7), b.cx, 3.6 * s, b.cz);
-        L.add(new THREE.ConeGeometry(1.6 * s, 2.4 * s, 7), b.cx, 4.9 * s, b.cz);
-        L.add(new THREE.ConeGeometry(1.05 * s, 2.2 * s, 7), b.cx, 6.1 * s, b.cz);
+        var s = 0.85 + b.c * 0.15, sd = Math.abs(Math.floor(b.cx * 13 + b.cz * 7));
+        if (REAL) {
+          var lean = ((sd % 7) - 3) * 0.012;
+          mg('bk', T.bark, b.cx, b.cz, true, false).add(new THREE.CylinderGeometry(0.2 * s, 0.34 * s, 3.8 * s, 8), b.cx, 1.9 * s, b.cz);
+          if (b.c === 1) {
+            // yarpaqlı ağac: bir neçə yumru çətir
+            var LD = mg('lfd', T.leafD, b.cx, b.cz, true, false);
+            [[0, 5.0, 0, 1.9], [1.1, 4.5, 0.5, 1.4], [-1.0, 4.6, -0.6, 1.5], [0.2, 5.9, -0.3, 1.2], [-0.4, 4.4, 1.1, 1.2]].forEach(function (bl, bi) {
+              var ge = new THREE.IcosahedronGeometry(bl[3] * s, 1), pp = ge.attributes.position;
+              for (var vi = 0; vi < pp.count; vi++) { var jj = 1 + (Math.sin(vi * 12.9898 + sd + bi) * 43758.5453 % 1) * 0.12; pp.setXYZ(vi, pp.getX(vi) * jj, pp.getY(vi) * 0.88 * jj, pp.getZ(vi) * jj); }
+              ge.computeVertexNormals();
+              LD.add(ge, b.cx + bl[0] * s, bl[1] * s, b.cz + bl[2] * s);
+            });
+          } else {
+            var L2 = mg('lf' + b.c, T.leaf[b.c], b.cx, b.cz, true, false);
+            [[2.3, 2.5, 2.6], [1.85, 2.3, 3.7], [1.4, 2.1, 4.8], [0.95, 1.9, 5.8], [0.5, 1.5, 6.7]].forEach(function (t, ti) {
+              var ge = new THREE.ConeGeometry(t[0] * s, t[1] * s, 9, 1);
+              ge.rotateY(sd * 0.7 + ti * 0.9); ge.rotateZ(lean * (ti + 1));
+              L2.add(ge, b.cx, t[2] * s + 0.6, b.cz);
+            });
+          }
+        } else {
+          mg('bk', T.bark, b.cx, b.cz, true, false).add(new THREE.BoxGeometry(0.5, 3.2, 0.5), b.cx, 1.6, b.cz);
+          var L = mg('lf' + b.c, T.leaf[b.c], b.cx, b.cz, true, false);
+          L.add(new THREE.ConeGeometry(2.1 * s, 2.8 * s, 7), b.cx, 3.6 * s, b.cz);
+          L.add(new THREE.ConeGeometry(1.6 * s, 2.4 * s, 7), b.cx, 4.9 * s, b.cz);
+          L.add(new THREE.ConeGeometry(1.05 * s, 2.2 * s, 7), b.cx, 6.1 * s, b.cz);
+        }
       }
     });
     map.houses.forEach(function (h) {
       mg('fl', matsByKind.crate, h.cx, h.cz, false, true).add(scaledBox(h.w, 0.06, h.d, 2), h.cx, 0.03, h.cz);
       mg('pd', T.dirt, h.cx, h.cz, false, true).add(scaledBox(h.w + 4, 0.03, h.d + 4, 4), h.cx, 0.015, h.cz);
     });
+    if (REAL) decorateHouses(map, mg, T);
     Object.keys(CH).forEach(function (k) {
       var o = CH[k], m = o.mesh(o.cast, o.recv);
       if (m) world.add(m);
@@ -877,7 +1039,56 @@
     g.fillStyle = '#3a3e45'; g.fillRect(0, 0, s, s * 0.45);
     g.fillStyle = '#0c0d0f'; g.fillRect(0, s * 0.45, s, 2);
   });
-  var VM = {
+  // Mühit əksi (PMREM): metal silahlar səmanı və günəşi əks etdirir
+  var envTex = null;
+  if (REAL) try {
+    var envScene = new THREE.Scene(), eg = new THREE.SphereGeometry(50, 32, 20), ep = eg.attributes.position;
+    var ecol = new Float32Array(ep.count * 3), etmp = new THREE.Color();
+    var eTop = new THREE.Color(0x3f78bd), eHor = new THREE.Color(0xdfe9f0), eLow = new THREE.Color(0x5e594f);
+    for (var ei = 0; ei < ep.count; ei++) {
+      var ey = ep.getY(ei) / 50;
+      if (ey > 0) etmp.copy(eHor).lerp(eTop, Math.pow(ey, 0.55)); else etmp.copy(eHor).lerp(eLow, Math.min(1, -ey * 3));
+      ecol[ei * 3] = etmp.r; ecol[ei * 3 + 1] = etmp.g; ecol[ei * 3 + 2] = etmp.b;
+    }
+    eg.setAttribute('color', new THREE.BufferAttribute(ecol, 3));
+    envScene.add(new THREE.Mesh(eg, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+    var esunMat = new THREE.MeshBasicMaterial(); esunMat.color.setRGB(16, 13, 9);
+    var esun = new THREE.Mesh(new THREE.SphereGeometry(5, 10, 8), esunMat);
+    esun.position.copy(SUN_POS).normalize().multiplyScalar(42);
+    envScene.add(esun);
+    var pmrem = new THREE.PMREMGenerator(renderer);
+    envTex = pmrem.fromScene(envScene, 0.02).texture;
+    pmrem.dispose();
+  } catch (e) { envTex = null; }
+  function pbr(color, metal, rough, extra) {
+    var o = { color: color, metalness: metal, roughness: rough, envMap: envTex, envMapIntensity: 1.1 };
+    if (extra) for (var k in extra) o[k] = extra[k];
+    return new THREE.MeshStandardMaterial(o);
+  }
+  // ağız alovu: mərkəzi parlaq, kənarı narıncı, şüalı (düz kvadrat yox)
+  function flashTex() {
+    return canvasTex(128, function (g, s) {
+      var c = s / 2, i;
+      g.translate(c, c);
+      for (i = 0; i < 9; i++) {
+        var a = i / 9 * Math.PI * 2 + 0.3, len = c * (0.62 + ((i * 37) % 10) / 26);
+        var gr = g.createLinearGradient(0, 0, Math.cos(a) * len, Math.sin(a) * len);
+        gr.addColorStop(0, 'rgba(255,230,160,0.95)'); gr.addColorStop(0.6, 'rgba(255,140,40,0.55)'); gr.addColorStop(1, 'rgba(255,90,10,0)');
+        g.strokeStyle = gr; g.lineWidth = 7; g.lineCap = 'round';
+        g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a) * len, Math.sin(a) * len); g.stroke();
+      }
+      var rg = g.createRadialGradient(0, 0, 0, 0, 0, c * 0.5);
+      rg.addColorStop(0, 'rgba(255,250,225,1)'); rg.addColorStop(0.35, 'rgba(255,200,110,0.8)'); rg.addColorStop(1, 'rgba(255,120,30,0)');
+      g.fillStyle = rg; g.beginPath(); g.arc(0, 0, c * 0.5, 0, 6.3); g.fill();
+    }, true);
+  }
+  var VM = REAL ? {
+    metal: pbr(0x2d3137, 0.85, 0.36), dark: pbr(0x16181b, 0.55, 0.5), poly: pbr(0x23252a, 0.05, 0.55), steel: pbr(0x9aa0a8, 1, 0.2), olive: pbr(0x4d5b3b, 0.08, 0.62),
+    wood: pbr(0xffffff, 0, 0.58, { map: tGrain }), rail: pbr(0xffffff, 0.8, 0.42, { map: tRail }), glove: pbr(0x1c1e20, 0, 0.85), skin: pbr(0xd9a97f, 0, 0.6), sleeve: pbr(0xffffff, 0, 0.95, { map: tCamo }),
+    glass: pbr(0x3a7fc4, 0.1, 0.04, { transparent: true, opacity: 0.8, envMapIntensity: 1.6 }),
+    dot: new THREE.MeshBasicMaterial({ color: 0xff2020 }),
+    flash: new THREE.MeshBasicMaterial({ map: flashTex(), color: 0xffffff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+  } : {
     metal: ph(0x2d3137, 0x707880, 70),
     dark: ph(0x16181b, 0x3a3d42, 35),
     poly: ph(0x23252a, 0x2c2e33, 14),
@@ -892,8 +1103,27 @@
     dot: new THREE.MeshBasicMaterial({ color: 0xff2020 }),
     flash: new THREE.MeshBasicMaterial({ color: 0xffd24a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
   };
-  var geoCache = {};
-  function boxGeo(w, h, d) { var k = w + ',' + h + ',' + d; return geoCache[k] || (geoCache[k] = new THREE.BoxGeometry(w, h, d)); }
+  var geoCache = {}, ROUND_VM = false;
+  // Yumrulanmış kənarlı qutu: kənarlar işığı tutur, hər şey "kublardan" düzəldilmiş kimi görünmür
+  function roundedGeo(w, h, d, r) {
+    var K = 4, g = new THREE.BoxGeometry(w, h, d, K, K, K), p = g.attributes.position, n = g.attributes.normal;
+    var hx = w / 2, hy = h / 2, hz = d / 2;
+    r = Math.min(r, hx * 0.9, hy * 0.9, hz * 0.9);
+    var ix = hx - r, iy = hy - r, iz = hz - r;
+    function rm(t, half) { var a = Math.abs(t) / half, s = t < 0 ? -1 : 1; return a > 0.99 ? s * half : a > 0.49 ? s * (half - r) : 0; }
+    for (var i = 0; i < p.count; i++) {
+      var x = rm(p.getX(i), hx), y = rm(p.getY(i), hy), z = rm(p.getZ(i), hz);
+      var cx = Math.max(-ix, Math.min(ix, x)), cy = Math.max(-iy, Math.min(iy, y)), cz = Math.max(-iz, Math.min(iz, z));
+      var dx = x - cx, dy = y - cy, dz = z - cz, l = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (l > 1e-9) { dx /= l; dy /= l; dz /= l; x = cx + dx * r; y = cy + dy * r; z = cz + dz * r; n.setXYZ(i, dx, dy, dz); }
+      p.setXYZ(i, x, y, z);
+    }
+    return g;
+  }
+  function boxGeo(w, h, d) {
+    var k = (ROUND_VM ? 'r' : '') + w + ',' + h + ',' + d;
+    return geoCache[k] || (geoCache[k] = ROUND_VM ? roundedGeo(w, h, d, Math.min(w, h, d) * 0.3) : new THREE.BoxGeometry(w, h, d));
+  }
   function part(grp, w, h, d, x, y, z, mat, rx) {
     var m = new THREE.Mesh(boxGeo(w, h, d), mat);
     m.position.set(x, y, z);
@@ -1194,12 +1424,30 @@
   }
   var vmRoot = new THREE.Group();
   vmScene.add(vmRoot);
+  ROUND_VM = REAL;
   var vms = ORDER.map(function (id) { var v = buildVM(id); vmRoot.add(v.g); return v; });
+  ROUND_VM = false;
   var flashUntil = 0;
 
   /* ======================= Digər oyunçular (əsgər modeli) ======================= */
   var remotes = new Map(), bossHp = 0, bossMax = 1;
-  var AV = {
+  var AV = REAL ? {
+    leg: new THREE.CylinderGeometry(0.118, 0.088, 0.66, 12),
+    boot: roundedGeo(0.26, 0.14, 0.36, 0.05),
+    vest: roundedGeo(0.62, 0.5, 0.38, 0.1),
+    shirt: roundedGeo(0.54, 0.62, 0.3, 0.09),
+    belt: roundedGeo(0.58, 0.1, 0.34, 0.035),
+    head: new THREE.SphereGeometry(0.14, 16, 12).scale(0.95, 1.12, 1.05),
+    helmet: new THREE.SphereGeometry(0.19, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+    visor: roundedGeo(0.28, 0.08, 0.06, 0.025),
+    arm: new THREE.CylinderGeometry(0.07, 0.058, 0.5, 10).rotateX(Math.PI / 2),
+    hand: new THREE.SphereGeometry(0.062, 8, 6),
+    gunBody: roundedGeo(0.07, 0.1, 0.55, 0.022),
+    gunBarrel: new THREE.CylinderGeometry(0.014, 0.014, 0.4, 8).rotateX(Math.PI / 2),
+    neck: new THREE.CylinderGeometry(0.06, 0.07, 0.14, 8),
+    pack: roundedGeo(0.4, 0.46, 0.2, 0.06), pouch: roundedGeo(0.1, 0.12, 0.06, 0.02), pad: roundedGeo(0.15, 0.1, 0.15, 0.04),
+    strap: roundedGeo(0.28, 0.05, 0.28, 0.02), mag: roundedGeo(0.05, 0.14, 0.07, 0.015)
+  } : {
     leg: new THREE.BoxGeometry(0.24, 0.66, 0.28),
     boot: new THREE.BoxGeometry(0.26, 0.14, 0.36),
     vest: new THREE.BoxGeometry(0.62, 0.5, 0.38),
@@ -1211,14 +1459,18 @@
     arm: new THREE.BoxGeometry(0.13, 0.13, 0.5),
     hand: new THREE.BoxGeometry(0.1, 0.1, 0.1),
     gunBody: new THREE.BoxGeometry(0.07, 0.1, 0.55),
-    gunBarrel: new THREE.BoxGeometry(0.03, 0.03, 0.4)
+    gunBarrel: new THREE.BoxGeometry(0.03, 0.03, 0.4),
+    pack: new THREE.BoxGeometry(0.4, 0.46, 0.2), pouch: new THREE.BoxGeometry(0.1, 0.12, 0.06), pad: new THREE.BoxGeometry(0.15, 0.1, 0.15),
+    strap: new THREE.BoxGeometry(0.28, 0.05, 0.28), mag: new THREE.BoxGeometry(0.05, 0.14, 0.07)
   };
-  AV.pack = new THREE.BoxGeometry(0.4, 0.46, 0.2);
-  AV.pouch = new THREE.BoxGeometry(0.1, 0.12, 0.06);
-  AV.pad = new THREE.BoxGeometry(0.15, 0.1, 0.15);
-  AV.strap = new THREE.BoxGeometry(0.28, 0.05, 0.28);
-  AV.mag = new THREE.BoxGeometry(0.05, 0.14, 0.07);
-  var AVM = {
+  var AVM = REAL ? {
+    pants: lambert(tCamo, 0x0a0a0a, 4, 0.5), shirt: lambert(tCamo, 0x0a0a0a, 4, 0.5),
+    boots: pbr(0x1b1b1d, 0.1, 0.55), gear: pbr(0x24262a, 0.2, 0.62),
+    skin: pbr(0xe0b894, 0, 0.55), skinBot: pbr(0x4a1c1c, 0, 0.6),
+    helmet: pbr(0x3b4632, 0.15, 0.45), helmetBot: pbr(0x2a2a2e, 0.25, 0.4),
+    visor: new THREE.MeshBasicMaterial({ color: 0x0a0e12 }),
+    visorBot: new THREE.MeshBasicMaterial({ color: 0xff2a2a })
+  } : {
     pants: ph(0xffffff, 0x0a0a0a, 4, { map: tCamo }),
     boots: ph(0x1b1b1d, 0x333333, 30),
     shirt: ph(0xffffff, 0x0a0a0a, 4, { map: tCamo }),
@@ -1231,6 +1483,7 @@
     visorBot: new THREE.MeshBasicMaterial({ color: 0xff2a2a })
   };
   function hueColor(id) { return new THREE.Color().setHSL((id * 0.137) % 1, 0.65, 0.5); }
+  var VEST_BASE = new THREE.Color(0x3b4632);
   function entityColor(id, bot) {
     if (bot) return new THREE.Color(0x7a1f1f);
     if (mode === 'tdm') {
@@ -1286,6 +1539,7 @@
     // baş və qollar (yuxarı-aşağı baxışla birgə fırlanır)
     var aim = new THREE.Group();
     aim.position.set(0, 1.4, 0);
+    if (AV.neck) add(AV.neck, bot ? AVM.skinBot : AVM.skin, 0, 0.04, 0, aim);
     add(AV.head, bot ? AVM.skinBot : AVM.skin, 0, 0.2, 0, aim);
     var helmet = add(AV.helmet, bot ? AVM.helmetBot : AVM.helmet, 0, 0.3, 0, aim);
     helmet.scale.set(1.15, 1, 1.2);
@@ -1345,9 +1599,11 @@
     toxSack: new THREE.MeshPhongMaterial({ color: 0x66ff33, emissive: 0x1f8a0a, specular: 0xffffff, shininess: 90 })
   };
   var ZG = {
-    leg: new THREE.BoxGeometry(0.22, 0.7, 0.26), torso: new THREE.BoxGeometry(0.5, 0.66, 0.3),
-    head: new THREE.BoxGeometry(0.27, 0.3, 0.28), jaw: new THREE.BoxGeometry(0.22, 0.07, 0.2),
-    arm: new THREE.BoxGeometry(0.12, 0.12, 0.62), eye: new THREE.BoxGeometry(0.05, 0.03, 0.02),
+    leg: REAL ? new THREE.CylinderGeometry(0.115, 0.085, 0.7, 10) : new THREE.BoxGeometry(0.22, 0.7, 0.26),
+    torso: REAL ? roundedGeo(0.5, 0.66, 0.3, 0.1) : new THREE.BoxGeometry(0.5, 0.66, 0.3),
+    head: REAL ? new THREE.SphereGeometry(0.145, 14, 10).scale(0.95, 1.08, 1.0) : new THREE.BoxGeometry(0.27, 0.3, 0.28),
+    jaw: REAL ? roundedGeo(0.2, 0.07, 0.18, 0.03) : new THREE.BoxGeometry(0.22, 0.07, 0.2),
+    arm: REAL ? new THREE.CylinderGeometry(0.066, 0.05, 0.62, 8).rotateX(Math.PI / 2) : new THREE.BoxGeometry(0.12, 0.12, 0.62), eye: new THREE.BoxGeometry(0.05, 0.03, 0.02),
     sack: new THREE.SphereGeometry(0.2, 10, 8), spike: new THREE.ConeGeometry(0.06, 0.3, 6)
   };
   // type: 0 adi, 1 qaçan, 2 tank, 3 tüpürən, 4 boss
@@ -1424,6 +1680,7 @@
   function refreshLook(r) {
     if (r.zt != null) return;
     r.bodyMat.color.copy(entityColor(r.id, r.bot));
+    if (REAL) r.bodyMat.color.multiplyScalar(0.5).lerp(VEST_BASE, 0.3);
     if (!r.bot) { var rro = roster.get(r.id); applyRemoteSkin(r, (rro && rro.sk) || 'default'); }
     var name = r.bot ? 'Bot' : nameOf(r.id);
     var col = '#ffffff';
@@ -2179,7 +2436,7 @@
   var car = { id: 0, x: 0, z: 0, yaw: 0, sp: 0, camYaw: 0, hit: 0 };
   var nearCarId = 0, engine = null;
   var carMats = {
-    body: new THREE.MeshLambertMaterial({ color: 0xc0392b }),
+    body: REAL ? pbr(0xb3281d, 0.55, 0.32, { envMapIntensity: 1.3 }) : new THREE.MeshLambertMaterial({ color: 0xc0392b }),
     glass: new THREE.MeshLambertMaterial({ color: 0x24384c }),
     dark: new THREE.MeshLambertMaterial({ color: 0x1b1d20 }),
     head: new THREE.MeshBasicMaterial({ color: 0xfff1b0 }),
@@ -2190,6 +2447,13 @@
     bump: new THREE.BoxGeometry(1.95, 0.25, 0.2), wheel: new THREE.CylinderGeometry(0.38, 0.38, 0.3, 14),
     lamp: new THREE.BoxGeometry(0.4, 0.15, 0.06)
   };
+  var carR = null;
+  function taperCabin(ge) { // üst hissə daralır: yamaclı şüşələr
+    var p = ge.attributes.position, hh = 0.62;
+    for (var i = 0; i < p.count; i++) { var t = (p.getY(i) / hh) + 0.5; p.setX(i, p.getX(i) * (1 - 0.14 * t)); p.setZ(i, p.getZ(i) * (1 - 0.2 * t)); }
+    ge.computeVertexNormals();
+    return ge;
+  }
   function makeCarMesh() {
     var g = new THREE.Group();
     function add(geo, mat, x, y, z, rz) {
@@ -2199,6 +2463,29 @@
       m.castShadow = true;
       g.add(m);
       return m;
+    }
+    if (REAL) {
+      if (!carR) carR = {
+        body: roundedGeo(1.9, 0.62, 4.3, 0.2), cabin: taperCabin(roundedGeo(1.62, 0.62, 2.3, 0.2)), roof: roundedGeo(1.3, 0.07, 1.6, 0.03), hood: roundedGeo(1.78, 0.12, 1.1, 0.05),
+        bump: roundedGeo(1.96, 0.28, 0.24, 0.1), tire: new THREE.CylinderGeometry(0.38, 0.38, 0.3, 18), rim: new THREE.CylinderGeometry(0.22, 0.22, 0.32, 10),
+        lamp: roundedGeo(0.42, 0.16, 0.08, 0.04), grill: roundedGeo(0.9, 0.16, 0.06, 0.02), mirror: roundedGeo(0.14, 0.1, 0.1, 0.03),
+        mats: { tire: pbr(0x151515, 0, 0.85), rim: pbr(0xb8bcc2, 1, 0.25), glass: pbr(0x1a2733, 0.3, 0.06, { envMapIntensity: 1.7 }), trim: pbr(0x15171a, 0.4, 0.5) }
+      };
+      var K = carR;
+      add(K.body, carMats.body, 0, 0.66, 0);
+      add(K.cabin, K.mats.glass, 0, 1.23, 0.35);
+      add(K.roof, carMats.body, 0, 1.56, 0.35);
+      add(K.hood, carMats.body, 0, 0.99, -1.55);
+      add(K.bump, K.mats.trim, 0, 0.42, -2.12); add(K.bump, K.mats.trim, 0, 0.42, 2.12);
+      add(K.grill, K.mats.trim, 0, 0.7, -2.17);
+      [[-1, -1.35], [1, -1.35], [-1, 1.35], [1, 1.35]].forEach(function (w) {
+        add(K.tire, K.mats.tire, w[0] * 0.98, 0.38, w[1], Math.PI / 2);
+        add(K.rim, K.mats.rim, w[0] * 1.0, 0.38, w[1], Math.PI / 2);
+      });
+      add(K.mirror, carMats.body, -1.0, 1.1, -0.45); add(K.mirror, carMats.body, 1.0, 1.1, -0.45);
+      add(K.lamp, carMats.head, -0.62, 0.8, -2.15); add(K.lamp, carMats.head, 0.62, 0.8, -2.15);
+      add(K.lamp, carMats.tail, -0.62, 0.8, 2.15); add(K.lamp, carMats.tail, 0.62, 0.8, 2.15);
+      return g;
     }
     add(carGeo.body, carMats.body, 0, 0.65, 0);
     add(carGeo.cabin, carMats.glass, 0, 1.2, 0.35);
@@ -2557,7 +2844,8 @@
       updateBoardVisibility();
       addFeed('Yeni oyun başladı');
     },
-    chat: function (m) { addFeed(m.name + ': ' + m.text, 'chat'); }
+    chat: function (m) { if (MUTED[String(m.name).toLowerCase()]) return; addFeed(m.name + ': ' + m.text, 'chat'); },
+    kicked: function (m) { giveUp = true; showDc('Otaqdan çıxarıldın', m.text || ''); }
   };
 
   var lastJoin = null;
@@ -2573,7 +2861,7 @@
     ws = sock;
     sock.onopen = function () {
       if (resume) send({ t: 'join', room: roomCode, rt: sessTok });
-      else send({ t: 'join', name: lastJoin.name, room: lastJoin.room, mode: lastJoin.mode, map: lastJoin.map, sk: PROG ? PROG.skin : 'default', att: attOf() });
+      else send({ t: 'join', name: lastJoin.name, room: lastJoin.room, mode: lastJoin.mode, map: lastJoin.map, sk: PROG ? PROG.skin : 'default', att: attOf(), at: ACCT ? ACCT.tok : '' });
     };
     sock.onmessage = function (e) {
       var m;
@@ -2588,7 +2876,7 @@
         $('reload').hidden = true;
         clearTimeout(retryT);
         retryT = setTimeout(function () { openWs(true); }, retryN === 1 ? 300 : 2000);
-      } else if (joined) { showDc('Bağlantı kəsildi', 'Server ilə əlaqə yoxdur.'); $('reload').hidden = false; }
+      } else if (joined) { if (!giveUp) showDc('Bağlantı kəsildi', 'Server ilə əlaqə yoxdur.'); $('reload').hidden = false; }
       else { $('err').textContent = $('err').textContent || 'Serverə qoşulmaq alınmadı.'; $('go').disabled = false; }
     };
   }
@@ -3161,8 +3449,8 @@
   initTouch();
 
   /* ======================= Ayarlar və düymə düzənləyicisi ======================= */
-  var CTL_IDS = ['js', 'tf', 'tj', 'ta', 'tr', 'tcr', 'ts', 'tb', 'tg', 'te', 'tq', 'tm', 'tl', 'tw', 'tp'];
-  var CTL_NAMES = { js: 'Joystik', tf: 'Atəş', tj: 'Tullan', ta: 'Nişan', tr: 'Doldur', tcr: 'Əyil', ts: 'Qaç', tb: 'Cədvəl', tg: 'Fırlat', te: 'Maşın', tq: 'Silah at', tm: 'Mağaza', tl: 'Fənər', tw: 'Silah dəyiş', tp: 'Çat' };
+  var CTL_IDS = ['js', 'tf', 'tj', 'ta', 'tr', 'tcr', 'ts', 'tb', 'tg', 'te', 'tq', 'tm', 'tl', 'tw', 'tp', 'tx', 'tu'];
+  var CTL_NAMES = { js: 'Joystik', tf: 'Atəş', tj: 'Tullan', ta: 'Nişan', tr: 'Doldur', tcr: 'Əyil', ts: 'Qaç', tb: 'Cədvəl', tg: 'Fırlat', te: 'Maşın', tq: 'Silah at', tm: 'Mağaza', tl: 'Fənər', tw: 'Silah dəyiş', tp: 'Çat', tx: 'Yazı', tu: 'Oyunçular' };
   var layout = {};
   try {
     var lraw = JSON.parse(store.get('arena-layout', '{}'));
@@ -3359,12 +3647,14 @@
     $('s-gyro').disabled = !gyroSupported();
     $('s-gyro-hint').textContent = !gyroSupported() ? 'Bu cihaz/brauzer giroskopu dəstəkləmir.' : settings.gyro ? (gyro.events + (gyro.oev || 0) > 3 ? 'Giroskop işləyir. Telefonu çevirərək nişan alın.' : 'Giroskop məlumatı gözlənilir... (iPhone-da icazə verin)') : 'Telefonu fiziki çevirərək nişan almaq üçün aç.';
     $('s-gfx').value = String(settings.gfxm);
+    $('s-real').checked = REAL;
     $('s-gfx-hint').textContent = 'Hazırda: ' + gfxLabel + (settings.gfxm === 'auto' ? ' (oyun donarsa avtomatik aşağı düşür)' : '');
     $('s-edit').disabled = !joined;
     $('s-edit-hint').textContent = joined ? 'Düyməni sürüşdürüb yerini, sürgü ilə ölçüsünü dəyişin.' : 'Oyuna qoşulandan sonra mümkündür.';
   }
   function openSettings() { syncSettingsUI(); $('settings').hidden = false; }
   function closeSettings() { $('settings').hidden = true; }
+  $('s-real').addEventListener('change', function () { store.set('arena-real', $('s-real').checked ? '1' : '0'); toast('Görünüş menyuya qayıdanda dəyişəcək'); });
   [['s-sound', 'sound'], ['s-shots', 'shots'], ['s-steps', 'steps'], ['s-hits', 'hits'], ['s-autorun', 'autorun'], ['s-voice', 'voice']].forEach(function (pair) {
     $(pair[0]).addEventListener('change', function () {
       settings[pair[1]] = $(pair[0]).checked;
@@ -3673,7 +3963,7 @@
     if (!p.weekly || p.weekly.key !== wk) p.weekly = { key: wk, q: pickQuests(QPOOL_W, 'W' + wk, 3) };
     PROG = p;
   }
-  function progSave() { try { store.set('arena-prog', JSON.stringify(PROG)); } catch (e) {} }
+  function progSave() { try { store.set('arena-prog', JSON.stringify(PROG)); } catch (e) {} accPush(); }
   function levelOf(xp) {
     var L = 1, need = 120;
     while (L < MAX_LEVEL && xp >= need) { xp -= need; L++; need = 120 + 40 * (L - 1); }
@@ -3798,6 +4088,159 @@
     else if (t.dataset.sk) { PROG.skin = t.dataset.sk; progSave(); applySkin(PROG.skin); renderProg('s'); }
     else if (t.dataset.at) { PROG.att = t.dataset.at; progSave(); renderProg('s'); }
   });
+
+
+  /* ======================= Hesab, susdurma, şikayət ======================= */
+  var ACCT = null;
+  try { ACCT = JSON.parse(store.get('arena-acc', 'null')); } catch (e) {}
+  if (!ACCT || !ACCT.tok) ACCT = null;
+  var MUTED = {};
+  try { (JSON.parse(store.get('arena-muted', '[]')) || []).forEach(function (n) { MUTED[n] = 1; }); } catch (e) {}
+  function accApi(op, extra, cb) {
+    var o = { op: op }, k;
+    for (k in extra) o[k] = extra[k];
+    try {
+      fetch('/api/acc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o) }).then(function (r) {
+        return r.json().then(function (j) { cb(r.status, j); }, function () { cb(r.status, { err: 'Server xətası' }); });
+      }, function () { cb(0, { err: 'Serverə qoşulmaq alınmadı' }); });
+    } catch (e) { cb(0, { err: 'Serverə qoşulmaq alınmadı' }); }
+  }
+  function accMsg(t, cls) { var m = $('acc-msg'); m.textContent = t || ''; m.className = 'hint' + (cls ? ' ' + cls : ''); }
+  function accUI() {
+    $('acc-out').hidden = !!ACCT; $('acc-in').hidden = !ACCT;
+    if (ACCT) { $('acc-who').textContent = ACCT.name; $('name').value = ACCT.name; $('name').readOnly = true; $('open-acc').textContent = 'Hesab: ' + ACCT.name; }
+    else { $('name').readOnly = false; $('open-acc').textContent = 'Hesab · giriş'; }
+  }
+  function accSet(tok, name) { ACCT = { tok: tok, name: name }; store.set('arena-acc', JSON.stringify(ACCT)); accUI(); }
+  function accDrop(why) { ACCT = null; store.set('arena-acc', 'null'); accUI(); if (why) toast(why); }
+  function accMerge(sp) {
+    if (sp && typeof sp.xp === 'number' && sp.xp > ((PROG && PROG.xp) || 0)) {
+      PROG = sp; try { store.set('arena-prog', JSON.stringify(PROG)); } catch (e) {}
+      if (typeof applySkin === 'function') applySkin(PROG.skin);
+      if (typeof renderRankLine === 'function') renderRankLine();
+      return true;
+    }
+    return false;
+  }
+  var accPushT = 0;
+  function accPush() {
+    if (!ACCT) return;
+    clearTimeout(accPushT);
+    accPushT = setTimeout(function () {
+      if (!ACCT) return;
+      var sentXp = PROG.xp;
+      accApi('save', { tok: ACCT.tok, prog: PROG }, function (s, j) {
+        if (j && j.gone) { accDrop('Sessiya bitdi. Hesaba yenidən daxil ol.'); return; }
+        if (j && j.ok && typeof j.xp === 'number' && j.xp !== sentXp) { // server XP-ni yoxlayır və gerçək dəyəri qaytarır
+          PROG.xp = j.xp + (PROG.xp - sentXp);
+          try { store.set('arena-prog', JSON.stringify(PROG)); } catch (e) {}
+          if (typeof renderRankLine === 'function') renderRankLine();
+          if (j.xp < sentXp) toast('XP serverdə yoxlanıb və düzəldildi');
+        }
+      });
+    }, 4000);
+  }
+  function accDone(s, j, fresh) {
+    if (!j || !j.ok) { accMsg((j && j.err) || 'Xəta', 'bad'); $('acc-login').disabled = $('acc-reg').disabled = false; return; }
+    accSet(j.tok, j.name);
+    if (j.rc) showRc(j.rc);
+    var took = accMerge(j.prog);
+    accMsg(fresh ? 'Hesab açıldı. Mövcud irəliləyişin hesaba yazıldı.' : took ? 'Daxil oldun. Hesabdakı irəliləyiş yükləndi.' : 'Daxil oldun.', 'good');
+    if (!took) accPush();
+    $('acc-pass').value = '';
+    $('acc-login').disabled = $('acc-reg').disabled = false;
+  }
+  function showRc(code) { $('acc-rc').hidden = false; $('acc-rc-code').textContent = code; }
+  $('acc-rc-copy').addEventListener('click', function () {
+    var code = $('acc-rc-code').textContent;
+    try { navigator.clipboard.writeText(code).then(function () { accMsg('Bərpa kodu kopyalandı.', 'good'); }, function () { accMsg('Kodu əl ilə kopyala.', ''); }); } catch (e) { accMsg('Kodu əl ilə kopyala.', ''); }
+  });
+  $('acc-forgot').addEventListener('click', function () { $('acc-reset').hidden = !$('acc-reset').hidden; $('rs-name').value = $('acc-name').value; });
+  $('rs-go').addEventListener('click', function () {
+    accMsg('...');
+    accApi('reset', { name: $('rs-name').value, rcode: $('rs-code').value, pass: $('rs-pass').value }, function (s, j) {
+      $('rs-pass').value = ''; $('rs-code').value = '';
+      accDone(s, j, false);
+      if (j && j.ok) { $('acc-reset').hidden = true; accMsg('Parol dəyişdi. Yeni bərpa kodunu saxla!', 'good'); }
+    });
+  });
+  $('acc-newrc').addEventListener('click', function () {
+    if (!ACCT) return;
+    accApi('newrc', { tok: ACCT.tok }, function (s, j) { if (j && j.ok) { showRc(j.rc); accMsg('Yeni bərpa kodu yaradıldı, köhnəsi etibarsızdır.', 'good'); } else accMsg((j && j.err) || 'Xəta', 'bad'); });
+  });
+  $('acc-login').addEventListener('click', function () {
+    accMsg('...'); $('acc-login').disabled = $('acc-reg').disabled = true;
+    accApi('login', { name: $('acc-name').value, pass: $('acc-pass').value }, function (s, j) { accDone(s, j, false); });
+  });
+  $('acc-reg').addEventListener('click', function () {
+    accMsg('...'); $('acc-login').disabled = $('acc-reg').disabled = true;
+    accApi('reg', { name: $('acc-name').value, pass: $('acc-pass').value }, function (s, j) { accDone(s, j, true); });
+  });
+  $('acc-logout').addEventListener('click', function () {
+    var t = ACCT && ACCT.tok;
+    if (t) accApi('logout', { tok: t }, function () {});
+    accDrop(); accMsg('Çıxdın.', '');
+  });
+  $('open-acc').addEventListener('click', function () { accUI(); accMsg(''); $('acc-rc').hidden = true; $('acc').hidden = false; });
+  $('acc-close').addEventListener('click', function () { $('acc').hidden = true; });
+  $('acc-copy').addEventListener('click', function () {
+    var code = 'ARENA1.' + btoa(unescape(encodeURIComponent(JSON.stringify(PROG))));
+    $('acc-code').value = code;
+    try { navigator.clipboard.writeText(code).then(function () { accMsg('Kod kopyalandı. Təhlükəsiz yerdə saxla.', 'good'); }, function () { accMsg('Kodu yuxarıdakı xanadan əl ilə kopyala.', ''); }); }
+    catch (e) { accMsg('Kodu xanadan əl ilə kopyala.', ''); }
+    $('acc-code').select();
+  });
+  $('acc-import').addEventListener('click', function () {
+    var v = ($('acc-code').value || '').trim();
+    try {
+      if (v.indexOf('ARENA1.') !== 0) throw 0;
+      var o = JSON.parse(decodeURIComponent(escape(atob(v.slice(7)))));
+      if (!o || typeof o.xp !== 'number' || o.xp < 0) throw 0;
+      PROG = o; progSave(); progLoad(); applySkin(PROG.skin); renderRankLine();
+      accMsg('Kod yükləndi. Səviyyə: ' + levelOf(PROG.xp).level, 'good');
+    } catch (e) { accMsg('Kod səhvdir.', 'bad'); }
+  });
+  if (ACCT) {
+    accUI();
+    accApi('load', { tok: ACCT.tok }, function (s, j) {
+      if (j && j.ok) { accMerge(j.prog); if (!j.prog) accPush(); if (!j.hasRc) toast('Hesabın bərpa kodu yoxdur: Hesab bölməsində yarat'); }
+      else if (j && j.gone) accDrop('Hesab serverdə tapılmadı (server sıfırlanmış ola bilər). Yenidən daxil ol və ya yeni hesab aç, irəliləyişin bu cihazda saxlanıb.');
+    });
+  }
+  /* oyunçular siyahısı: sus / şikayət */
+  function renderPlist() {
+    var h = '';
+    roster.forEach(function (r, id) {
+      if (id === me.id) return;
+      var nm = String(r.name || '?'), muted = MUTED[nm.toLowerCase()];
+      h += '<div class="prow"><b>' + esc(nm) + '</b><span><button type="button" data-m="' + id + '">' + (muted ? 'Səsi aç' : 'Sus') + '</button><button type="button" class="rep" data-r="' + id + '">Şikayət</button></span></div>';
+    });
+    $('plist-body').innerHTML = h || '<p class="hint">Otaqda başqa oyunçu yoxdur.</p>';
+  }
+  function openPlist() { renderPlist(); $('plist').hidden = false; }
+  $('plist-body').addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('button') : null;
+    if (!b) return;
+    if (b.dataset.m) {
+      var r = roster.get(+b.dataset.m); if (!r) return;
+      var k = String(r.name).toLowerCase();
+      if (MUTED[k]) delete MUTED[k]; else MUTED[k] = 1;
+      store.set('arena-muted', JSON.stringify(Object.keys(MUTED)));
+      renderPlist();
+    } else if (b.dataset.r) {
+      send({ t: 'report', id: +b.dataset.r });
+      b.disabled = true; b.textContent = 'Göndərildi';
+    }
+  });
+  $('plist-close').addEventListener('click', function (e) { e.stopPropagation(); $('plist').hidden = true; });
+  $('pause-plist').addEventListener('click', function (e) { e.stopPropagation(); openPlist(); });
+  function tapBtn(id, fn) {
+    var el = $(id);
+    el.addEventListener('touchstart', function (e) { if (document.body.classList.contains('editing')) return; e.preventDefault(); e.stopPropagation(); fn(); }, { passive: false });
+    el.addEventListener('click', function (e) { if (document.body.classList.contains('editing')) return; e.stopPropagation(); fn(); });
+  }
+  tapBtn('tu', openPlist);
+  tapBtn('tx', function () { if (joined) openChat(); });
 
   /* ======================= Xəritə (mini + böyük) ======================= */
   var miniEl = $('mini'), miniG = miniEl.getContext('2d'), miniBase = null, miniBaseId = '', bigMap = false;
