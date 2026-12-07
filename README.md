@@ -277,3 +277,5 @@ Bu iki dəyişən yoxdursa server köhnə qaydada `DATA_DIR/accounts.json` fayl�
 - Gündəlik tapşırıq büdcəsi `QUEST_DAY = 1200` XP (UTC günü).
 - Büdcədən çox və ya köhnə cihazdan gələn geri qaytarma rədd edilir.
 **Məhdudiyyət:** bu saxtakarlığı tam bağlamır, yalnız XP-ni xeyli çətin və məhdud edir (hərəkət client-authoritative qalır).
+
+**Çat:** Esc (göstərici kilidi açılanda), çöldə klik və ya klaviatura bağlananda (telefon) çat sahəsi avtomatik bağlanır.

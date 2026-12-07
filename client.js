@@ -3054,11 +3054,11 @@
   document.addEventListener('keydown', function (e) {
     if (!joined) return;
     if (chatting()) {
-      if (e.code === 'Enter') {
-        var text = $('chat').value.trim();
-        if (text) send({ t: 'chat', text: text });
+      if (e.code === 'Enter' || e.key === 'Enter' || e.keyCode === 13) {
+        sendChat();
         closeChat();
-      } else if (e.code === 'Escape') closeChat();
+        e.preventDefault();
+      } else if (e.code === 'Escape' || e.key === 'Escape') closeChat();
       return;
     }
     // Ctrl ilə birlikdə basılan düymələr brauzer əmri kimi işləməsin
@@ -3093,7 +3093,17 @@
   window.addEventListener('blur', function () { keys = {}; me.fireHeld = false; });
 
   function openChat() { var c = $('chat'); c.hidden = false; c.value = ''; c.focus(); keys = {}; me.fireHeld = false; }
-  function closeChat() { var c = $('chat'); c.hidden = true; c.blur(); updatePause(); }
+  function closeChat() { var c = $('chat'); if (c.hidden) return; c.hidden = true; c.blur(); updatePause(); }
+  // Esc göstəricinin kilidini açanda keydown gəlmir; çöldə kliklə/klaviatura bağlananda da çat bağlansın
+  function sendChat() {
+    var c = $('chat'), text = c.value.trim();
+    c.value = '';
+    if (text) send({ t: 'chat', text: text });
+  }
+  // telefonda klaviatura "Göndər/Bitdi" düyməsi və ya bağlanması blur verir: yazılan mesaj itməsin
+  $('chat').addEventListener('blur', function () { if (IS_TOUCH) sendChat(); closeChat(); });
+  document.addEventListener('pointerlockchange', function () { if (!locked()) closeChat(); });
+  document.addEventListener('mousedown', function (e) { if (chatting() && e.target !== $('chat')) closeChat(); });
 
   function dropWeapon() {
     if (!joined || !me.alive || car.id || !S.map || !S.map.loot || !me.own[me.wi]) return;
