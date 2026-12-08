@@ -13,15 +13,18 @@ const PORT = Number(process.env.PORT) || 3000;
 // Fayllar ya "public" qovluğundadır, ya da (GitHub-a qovluqsuz yüklənibsə) birbaşa kökdədir.
 const PUBLIC = fs.existsSync(path.join(__dirname, 'public', 'shared.js')) ? path.join(__dirname, 'public') : __dirname;
 const FLAT = PUBLIC === __dirname;
-const FLAT_FILES = new Set(['index.html', 'client.js', 'shared.js']);
+const FLAT_FILES = new Set(['index.html', 'client.js', 'shared.js', 'mode-ffa.jpg', 'mode-tdm.jpg', 'mode-ctf.jpg', 'mode-coop.jpg', 'mode-zombie.jpg', 'mode-br.jpg']);
 const S = require(path.join(PUBLIC, 'shared.js'));
 const TICK = 50; // 20 Hz
 const MAX_PLAYERS = 12;
 const FFA_KILLS = 20;
 const TDM_KILLS = 30;
+const CTF_CAPS = 3, CTF_TIME_MS = 10 * 60 * 1000, CTF_RETURN_MS = 20000, CTF_GRAB_R = 2.2;
+const CTF_HOME = { red: [0, -39], blue: [0, 39] };
+const CTF_SPAWNS = { red: [[0, -41], [-8, -41], [8, -41], [-40, -40], [40, -40]], blue: [[0, 41], [-8, 41], [8, 41], [-40, 40], [40, 40]] };
 const RESPAWN_MS = 3000;
 const END_MS = 8000;
-const MODES = ['ffa', 'tdm', 'coop', 'zombie', 'br'];
+const MODES = ['ffa', 'tdm', 'coop', 'zombie', 'br', 'ctf'];
 // Battle Royale: ilk qoşulandan sonra isınma, sonra daralan zona
 const BR_WARM_MS = 30000, BR_REWARM_MS = 20000, BR_TOTAL = 8, BR_R0 = 345;
 const BR_STAGES = [
@@ -82,6 +85,7 @@ const TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
   '.ico': 'image/x-icon'
 };
 
@@ -341,7 +345,7 @@ const server = http.createServer((req, res) => {
     if (err) { res.writeHead(404); return res.end('404'); }
     res.writeHead(200, {
       'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream',
-      'Cache-Control': 'no-cache'
+      'Cache-Control': path.extname(file) === '.jpg' ? 'public, max-age=3600' : 'no-cache'
     });
     res.end(data);
   });
@@ -461,7 +465,7 @@ class Room {
     this.code = code;
     this.mode = mode;
     this.map = S.MAPS[mapId] || S.MAPS.arena;
-    if (mode === 'coop') this.map = S.MAPS.arena; // botlar yalnız arenada
+    if (mode === 'coop' || mode === 'ctf') this.map = S.MAPS.arena; // botlar və bayraq yalnız arenada
     if (mode === 'zombie') this.map = S.MAPS.town;
     if (mode === 'br') this.map = S.MAPS.island;
     else if (this.map.id === 'island') this.map = S.MAPS.arena;
@@ -488,6 +492,8 @@ class Room {
     this.state = 'play';
     this.endAt = 0;
     this.score = { red: 0, blue: 0 };
+    this.flags = this.newFlags();
+    this.ctfEnd = Date.now() + CTF_TIME_MS;
     this.wave = 0;
     this.waveAt = 0;
     this.rosterDirty = false;
@@ -502,7 +508,7 @@ class Room {
   isEnemy(a, b) {
     if (a === b) return false;
     if (this.mode === 'ffa' || this.mode === 'br') return true;
-    if (this.mode === 'tdm') return a.team !== b.team;
+    if (this.mode === 'tdm' || this.mode === 'ctf') return a.team !== b.team;
     return !!a.bot !== !!b.bot; // coop: insanlar bir tərəfdə, botlar digərində
   }
 
@@ -515,7 +521,7 @@ class Room {
       own: allWeapons(), loadout: null, needsPick: false, ready: false, pickDeadline: 0, car: 0,
       tok: crypto.randomBytes(8).toString('hex'), ghostUntil: 0, mvBudget: 1.5, sk: 'default', att: 'none', pap: {}, pts: 0, wk: 0, perks: { dmg: 0, mag: 0, reload: 0, regen: 0 }, regenAt: 0
     };
-    if (this.mode === 'tdm') {
+    if (this.mode === 'tdm' || this.mode === 'ctf') {
       let red = 0, blue = 0;
       for (const q of this.players.values()) q.team === 'red' ? red++ : blue++;
       p.team = red <= blue ? 'red' : 'blue';
@@ -541,6 +547,7 @@ class Room {
   // Bağlantısı kəsilən oyunçunu bir müddət saxla ki, yenidən qoşula bilsin.
   hold(p) {
     if (!p || p.conn === GHOST) return;
+    this.ctfDrop(p);
     p.conn = GHOST; p.ghostUntil = Date.now() + GHOST_MS; p.lastState = Date.now();
     this.sendRoster();
     setTimeout(() => { if (p.ghostUntil && this.players.get(p.id) === p) this.remove(p); }, GHOST_MS + 300);
@@ -555,6 +562,7 @@ class Room {
   }
 
   remove(p) {
+    this.ctfDrop(p);
     this.freeCar(p);
     this.clearGrave(p.id);
     p.ghostUntil = 0;
@@ -610,7 +618,7 @@ class Room {
   }
 
   spawn(p, at) {
-    const sp = at || this.pickSpawn();
+    const sp = at || (this.mode === 'ctf' && p.team ? CTF_SPAWNS[p.team][(Math.random() * 5) | 0] : this.pickSpawn());
     p.x = sp[0]; p.z = sp[1]; p.y = 0;
     this.clearGrave(p.id);
     p.hp = 100; p.alive = true; p.respawnAt = 0; p.needsPick = false; p.pickFromDeath = false; p.car = 0;
@@ -634,6 +642,8 @@ class Room {
   reset() {
     this.state = 'play';
     this.score = { red: 0, blue: 0 };
+    this.flags = this.newFlags();
+    this.ctfEnd = Date.now() + CTF_TIME_MS;
     this.bots = [];
     this.zq = [];
     this.wave = 0;
@@ -646,6 +656,69 @@ class Room {
     this.nades = [];
     this.broadcast({ t: 'reset' });
     this.sendRoster();
+  }
+
+  /* ---- bayraq tutma (CTF) ---- */
+  newFlags() {
+    const mk = (t) => ({ team: t, hx: CTF_HOME[t][0], hz: CTF_HOME[t][1], x: CTF_HOME[t][0], z: CTF_HOME[t][1], carrier: 0, home: true, dropAt: 0 });
+    return { red: mk('red'), blue: mk('blue') };
+  }
+
+  flagMeta() {
+    const out = [];
+    for (const t of ['red', 'blue']) {
+      const f = this.flags[t], c = f.carrier ? this.players.get(f.carrier) : null;
+      out.push([f.carrier, r1(c ? c.x : f.x), r1(c ? c.z : f.z), f.home ? 1 : 0]);
+    }
+    return out;
+  }
+
+  ctfDrop(p) {
+    if (this.mode !== 'ctf' || !p || !this.flags) return;
+    for (const t of ['red', 'blue']) {
+      const f = this.flags[t];
+      if (f.carrier !== p.id) continue;
+      f.carrier = 0; f.x = p.x; f.z = p.z; f.home = false; f.dropAt = Date.now();
+      this.broadcast({ t: 'ctf', ev: 'drop', f: t, id: p.id, name: p.name });
+    }
+  }
+
+  ctfReturn(f, by) {
+    f.carrier = 0; f.x = f.hx; f.z = f.hz; f.home = true; f.dropAt = 0;
+    this.broadcast({ t: 'ctf', ev: 'ret', f: f.team, id: by ? by.id : 0, name: by ? by.name : '' });
+  }
+
+  ctfLogic(now) {
+    if (this.mode !== 'ctf' || this.state !== 'play') return;
+    for (const t of ['red', 'blue']) {
+      const f = this.flags[t];
+      if (!f.carrier && !f.home && now - f.dropAt > CTF_RETURN_MS) this.ctfReturn(f, null);
+    }
+    for (const p of this.players.values()) {
+      if (!p.alive || p.car || p.conn === GHOST || !p.team) continue;
+      const own = this.flags[p.team], enemy = this.flags[p.team === 'red' ? 'blue' : 'red'];
+      if (!enemy.carrier && Math.hypot(p.x - enemy.x, p.z - enemy.z) < CTF_GRAB_R && Math.abs(p.y - 0) < 3) {
+        enemy.carrier = p.id; enemy.home = false;
+        this.broadcast({ t: 'ctf', ev: 'take', f: enemy.team, id: p.id, name: p.name });
+        continue;
+      }
+      if (!own.carrier && !own.home && Math.hypot(p.x - own.x, p.z - own.z) < CTF_GRAB_R) {
+        this.ctfReturn(own, p);
+        awardAllow(p, 15);
+        continue;
+      }
+      if (enemy.carrier === p.id && own.home && Math.hypot(p.x - own.hx, p.z - own.hz) < CTF_GRAB_R + 0.8) {
+        this.score[p.team]++;
+        awardAllow(p, 50);
+        enemy.carrier = 0; enemy.x = enemy.hx; enemy.z = enemy.hz; enemy.home = true; enemy.dropAt = 0;
+        this.broadcast({ t: 'ctf', ev: 'cap', f: enemy.team, id: p.id, name: p.name, team: p.team });
+        if (this.score[p.team] >= CTF_CAPS) { this.end('Qalib komanda: ' + (p.team === 'red' ? 'Qırmızı' : 'Mavi')); return; }
+      }
+    }
+    if (now >= this.ctfEnd) {
+      if (this.score.red === this.score.blue) this.end('Bərabərlik');
+      else this.end('Qalib komanda: ' + (this.score.red > this.score.blue ? 'Qırmızı' : 'Mavi'));
+    }
   }
 
   /* ---- loot ---- */
@@ -1038,6 +1111,7 @@ class Room {
   kill(victim, attacker, head, wid) {
     victim.alive = false;
     victim.hp = 0;
+    this.ctfDrop(victim);
     if (!victim.bot) this.dropLoot(victim);
     else if (this.mode === 'br') this.brBotDrop(victim);
     victim.deaths++;
@@ -1615,6 +1689,7 @@ class Room {
         h.push([now, e.x, e.y, e.z]);
         while (h.length && now - h[0][0] > 1000) h.shift();
       }
+      this.ctfLogic(now);
       this.brLogic(now);
       this.coopLogic(now);
       this.updateBots(now);
@@ -1647,7 +1722,7 @@ class Room {
     const gl = this.nades.map((n) => [n.id, n.k === 'frag' ? 0 : 1, r2(n.x), r2(n.y), r2(n.z)]);
     this.broadcast({
       t: 'snap', p: arr, g: gl, c: this.cars.map((c) => [c.id, r1(c.x), r1(c.z), r2(c.yaw), r1(c.sp), c.driver]),
-      m: { s: this.state, r: this.score.red, b: this.score.blue, wv: this.wave, bots: this.bots.length + this.zq.length, br: this.brMeta(now) }
+      m: { s: this.state, r: this.score.red, b: this.score.blue, wv: this.wave, bots: this.bots.length + this.zq.length, br: this.brMeta(now), fl: this.mode === 'ctf' ? this.flagMeta() : undefined, ct: this.mode === 'ctf' ? Math.max(0, Math.round((this.ctfEnd - now) / 1000)) : undefined }
     });
   }
 }
@@ -1751,7 +1826,7 @@ function onMessage(conn, raw) {
     p.pingAt = now;
     const msg = { t: 'ping', id: p.id, k, x: r1(x), y: r1(Math.max(-5, Math.min(60, y))), z: r1(z) };
     for (const q of room.players.values()) {
-      const ally = room.mode === 'tdm' ? q.team === p.team : (room.mode === 'coop' || room.mode === 'zombie') ? true : q === p;
+      const ally = (room.mode === 'tdm' || room.mode === 'ctf') ? q.team === p.team : (room.mode === 'coop' || room.mode === 'zombie') ? true : q === p;
       if (ally) q.conn.send(msg);
     }
   } else if (m.t === 'enter') {

@@ -279,3 +279,20 @@ Bu iki dəyişən yoxdursa server köhnə qaydada `DATA_DIR/accounts.json` fayl�
 **Məhdudiyyət:** bu saxtakarlığı tam bağlamır, yalnız XP-ni xeyli çətin və məhdud edir (hərəkət client-authoritative qalır).
 
 **Çat:** Esc (göstərici kilidi açılanda), çöldə klik və ya klaviatura bağlananda (telefon) çat sahəsi avtomatik bağlanır.
+
+## Bayraq tutma (CTF)
+Otaq yaradanda rejim: "Bayraq tutma". Arena xəritəsi, Qırmızı (şimal, z=-39) və Mavi (cənub, z=+39) bazalar.
+- Düşmən bayrağına toxun → götürürsən. Öz bazana, **öz bayrağın yerində olarkən**, apar → komandaya 1 xal.
+- Daşıyıcı ölsə, çıxsa və ya bağlantısı kəssə bayraq düşür. Düşmən bayrağına toxunsa 20 saniyədən sonra özü qayıdır; öz komandanın düşmüş bayrağına toxunsan dərhal yerinə qayıdır.
+- 3 xal toplayan komanda qalib. Vaxt 10 dəq; bitəndə çox xalı olan qalib, bərabərdirsə bərabərlik.
+- Ekranda bayraqların məsafə işarəsi və göy şüası var. Öldükdən sonra öz bazada, yükləmə seçimindən sonra canlanırsan.
+- Şəkil: server `ctfLogic`, klient `updateFlags`. Xallar komanda xallarıdır (öldürmə sayılmır).
+
+## Ana menyu (lobi)
+Oyun açılanda real oyunlardakı kimi ana menyu görünür:
+- **Üstdə:** logo, rütbə/XP kartı, "Hesab", "Tapşırıqlar · rütbə · dəri", "Ayarlar".
+- **Solda:** seçilmiş rejimin böyük şəkli, adı, qısa izahı və etiketləri (xəritə, oyunçu sayı, hədəf). Altında 6 rejim kartı: karta toxunanda rejim seçilir. Son seçim yadda qalır.
+- **Sağda:** ad, böyük **OYNA** düyməsi (açıq otaq varsa ona, yoxdursa yeni otağa qoşur), otaq kodu, açıq otaqlar, xəritə, həssaslıq, tam ekran.
+- Telefonda (üfüqi) iki sütun saxlanır, OYNA düyməsi yuxarıda görünür. Çox dar ekranda sütunlar alt-alta düzülür.
+- Şəkillər **layihənin kökündə** olmalıdır (GitHub-da `server.js` ilə eyni qovluq): `mode-ffa.jpg`, `mode-tdm.jpg`, `mode-ctf.jpg`, `mode-coop.jpg`, `mode-br.jpg`, `mode-zombie.jpg` (960×540). Yüklənməsə şəkil yerində rəngli fon qalır, oyun işləyir.
+- Köhnə `<select id="mode">` gizli saxlanır, kodun qalan hissəsi onunla işləyir.

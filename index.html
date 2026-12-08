@@ -37,7 +37,67 @@ body.real #cine { display: block; }
 #topc { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); text-align: center; text-shadow: 0 2px 6px rgba(0,0,0,.6); }
 #scoreline { font-size: 26px; font-weight: 700; letter-spacing: 0.06em; white-space: nowrap; }
 #scoreline .r { color: var(--red); } #scoreline .b { color: var(--blue); }
+.vh { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; overflow: hidden; }
+/* ana menyu */
+#lobby { display: block; padding: 0; background: radial-gradient(1200px 600px at 20% 0%, rgba(255,183,3,.08), transparent 60%), linear-gradient(160deg, rgba(12,17,21,.97), rgba(12,17,21,.99)); }
+.lb { width: min(1180px, 100%); margin: 0 auto; padding: 16px max(16px, 3vw) 28px; display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-areas: "top top" "hero side"; gap: 14px 24px; align-items: start; }
+.lb-top { grid-area: top; display: flex; align-items: center; gap: 14px 22px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.lb-logo h1 { margin: 0; font-size: 36px; line-height: 1; letter-spacing: .05em; text-transform: uppercase; }
+.lb-logo h1 span { color: var(--amber); }
+.lb-logo .sub { margin: 3px 0 0; color: var(--dim); font-size: 14px; }
+.lb-top #rankline { margin: 0 auto 0 0; min-width: 200px; max-width: 300px; flex: 1 1 200px; padding: 8px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.lb-nav { display: flex; gap: 8px; flex-wrap: wrap; }
+.tbn { padding: 9px 14px; font: 700 14px var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--ink); background: rgba(255,255,255,.07); border: 1px solid var(--line); border-radius: 9px; cursor: pointer; }
+.tbn:hover { background: rgba(255,255,255,.14); }
+.lb-hero { grid-area: hero; min-width: 0; }
+#hero { position: relative; margin: 0; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: linear-gradient(135deg, #1d2a33, #2b3a2e); }
+#hero img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#hero figcaption { position: absolute; left: 0; right: 0; bottom: 0; padding: 60px 22px 18px; background: linear-gradient(0deg, rgba(8,11,14,.94) 30%, rgba(8,11,14,0)); }
+#hero small { color: var(--amber); font-size: 12px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; }
+#hero h2 { margin: 2px 0 6px; font-size: 40px; line-height: 1; letter-spacing: .03em; text-transform: uppercase; text-shadow: 0 2px 8px #000; }
+#hero p { margin: 0 0 10px; max-width: 60ch; font-size: 16px; line-height: 1.4; color: #d5dce1; text-shadow: 0 1px 4px #000; }
+#hero-c { display: flex; gap: 6px; flex-wrap: wrap; }
+#hero-c span { padding: 3px 10px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #111; background: var(--amber); border-radius: 999px; }
+#modes { grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 4px; }
+#modes .mc { border-radius: 9px; }
+#modes .mc .mt { padding: 14px 6px 5px; }
+#modes .mc b { font-size: 13px; }
+#modes .mc i { display: none; }
+#modes .mc.on::after { top: 4px; right: 4px; width: 18px; height: 18px; line-height: 18px; font-size: 11px; }
+.lb-help { margin-top: 14px; color: var(--dim); font-size: 14px; }
+.lb-help summary { cursor: pointer; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; font-size: 13px; }
+.lb-side { grid-area: side; padding: 18px 18px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+.lb-side label:first-child { margin-top: 0; }
+.lb-side .go { margin-top: 14px; padding: 16px; font-size: 28px; }
+.lb-side #go { margin-top: 8px; }
+.lb-side #roomlist { max-height: 170px; }
+@media (max-width: 900px) {
+  .lb { grid-template-columns: minmax(0, 1fr) 270px; gap: 10px 14px; padding-top: 10px; }
+  .lb-logo h1 { font-size: 26px; } .lb-logo .sub { display: none; }
+  .lb-top { gap: 8px 12px; padding-bottom: 8px; }
+  #hero h2 { font-size: 26px; } #hero p { font-size: 13px; } #hero figcaption { padding: 36px 12px 10px; }
+  #hero-c span { font-size: 11px; padding: 2px 8px; }
+  #modes { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .lb-nav .tbn { font-size: 12px; padding: 7px 10px; }
+  .lb-side { padding: 12px; }
+  .lb-side .go { padding: 12px; font-size: 24px; margin-top: 10px; }
+}
+@media (max-height: 520px) { #hero { aspect-ratio: 21 / 9; } #hero p { display: none; } .lb-help { display: none; } }
+@media (max-width: 699px) {
+  .lb { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "side" "hero"; }
+}
+#modes { display: grid; }
+.mc { position: relative; padding: 0; aspect-ratio: 16 / 9; overflow: hidden; border: 2px solid var(--line); border-radius: 10px; background: linear-gradient(135deg, #1d2a33, #2b3a2e); cursor: pointer; font: inherit; color: var(--ink); text-align: left; }
+.mc img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.mc .mt { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 8px 6px; background: linear-gradient(0deg, rgba(8,11,14,.92) 25%, rgba(8,11,14,0)); display: flex; flex-direction: column; gap: 1px; }
+.mc b { font-size: 15px; letter-spacing: 0.02em; text-shadow: 0 1px 3px #000; }
+.mc i { font-style: normal; font-size: 12px; color: #c4ccd2; }
+.mc:hover { border-color: #66727c; }
+.mc.on { border-color: var(--amber); box-shadow: 0 0 0 2px rgba(255,190,50,.35); }
+.mc.on::after { content: "✓"; position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%; background: var(--amber); color: #111; font-weight: 800; font-size: 14px; }
+@media (max-width: 760px) { .mc b { font-size: 14px; } .mc i { font-size: 11px; } }
 #subline { font-size: 15px; color: var(--dim); }
+.flagmk { position: absolute; transform: translate(-50%, -100%); padding: 2px 8px; background: var(--panel); border-radius: 6px; font-size: 13px; font-weight: 700; white-space: nowrap; }
 #feed { position: absolute; top: 12px; right: 14px; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; max-width: 42vw; }
 #feed div { padding: 4px 10px; background: var(--panel); border-radius: 6px; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 #feed .me { border: 1px solid var(--amber); }
@@ -188,8 +248,6 @@ button.go:active { transform: translateY(3px); box-shadow: 0 1px 0 #a86f00; }
 #armfill { height: 100%; width: 100%; background: #ffb703; transition: width .15s; }
 #armbar.gone { color: var(--red); }
 #stance { position: absolute; left: 50%; bottom: 90px; transform: translateX(-50%); font-size: 18px; letter-spacing: 0.22em; color: var(--amber); text-shadow: 0 2px 6px rgba(0,0,0,.8); }
-#lobby { place-items: center start; padding-left: max(16px, 6vw); background: linear-gradient(90deg, rgba(10,14,18,.94) 0%, rgba(10,14,18,.72) 38%, rgba(10,14,18,.08) 100%); }
-@media (max-width: 760px) { #lobby { place-items: center; padding-left: 16px; background: rgba(10,14,18,.86); } }
 .chk { display: flex; gap: 8px; align-items: flex-start; margin: 14px 0 0; text-transform: none; letter-spacing: 0; font-size: 14px; line-height: 1.3; color: var(--dim); }
 .chk input { margin-top: 2px; accent-color: var(--amber); }
 
@@ -372,40 +430,48 @@ body.editing .sel { outline: 3px solid var(--amber) !important; background-color
 <div id="rotate" class="screen"><div class="box" style="text-align:center"><h2 style="margin:0 0 6px;font-size:28px">Telefonu üfüqi çevirin</h2><p class="sub" style="margin:0">Oyun yalnız üfüqi vəziyyətdə rahat oynanır.</p></div></div>
 
 <div id="lobby" class="screen">
-  <form class="box" id="form" autocomplete="off">
-    <h1>Arena <span>Atışma</span></h1>
-    <p class="sub">Dostlarınla 3D atışma. Birgə və ya bir-birinizə qarşı.</p>
-    <label for="name">Adın</label>
-    <input type="text" id="name" maxlength="14" required>
-    <label for="room">Otaq kodu</label>
-    <input type="text" id="room" maxlength="8" placeholder="Boş burax: yeni otaq yaradılır">
-    <p class="hint">Dostların eyni kodu yazıb sənin otağına qoşulur.</p>
-    <label for="mode">Rejim (yalnız yeni otaq yaradanda)</label>
-    <select id="mode">
-      <option value="ffa">Hamı hamıya qarşı (20 öldürməyə qədər)</option>
-      <option value="tdm">Komanda döyüşü: Qırmızı və Mavi (30 xal)</option>
-      <option value="coop">Birgə: botlara qarşı dalğalar</option>
-      <option value="br">Battle Royale: açıq dünya, daralan zona, son sağ qalan qalib (botlarla tək də olar)</option>
-      <option value="zombie">Zombi salqını: tək və ya dostlarla, 10 mərhələ (şəhər xəritəsi)</option>
-    </select>
-    <label for="map">Xəritə (Battle Royale və zombi rejimində avtomatik seçilir)</label>
-    <select id="map">
-      <option value="arena">Arena: böyük beton meydança, silahlar hazırdır</option>
-    </select>
-    <label for="sens">Siçan həssaslığı</label>
-    <input type="range" id="sens" min="0.2" max="3" step="0.05" value="1">
-    <label class="chk fschk"><input type="checkbox" id="fs" checked><span>Tam ekran (Ctrl düymələrinin brauzer qısayolları ilə toqquşmaması üçün açıq saxlayın)</span></label>
-    <p id="err" role="alert"></p>
-    <div id="rankline"></div>
-    <button class="go" id="quick" type="button">Sürətli oyun</button>
-    <button class="alt" id="go" type="submit">Otaq koduyla qoşul / yeni otaq</button>
-    <label>Açıq otaqlar (6 saniyədən bir yenilənir)</label>
-    <div id="roomlist"></div>
-    <button class="alt" id="open-acc" type="button">Hesab · giriş</button>
-    <button class="alt" id="open-prog" type="button">Tapşırıqlar · rütbə · dəri</button>
-    <button class="alt" id="open-settings" type="button">Ayarlar</button>
-    <p class="hint touchonly">Telefonda: solda joystik, sağda ekranı sürüşdürərək ətrafa baxın, düymələrlə atəş edin. Telefonu üfüqi tutun.</p>
-    <div class="keys">
+  <form class="lb" id="form" autocomplete="off">
+    <header class="lb-top">
+      <div class="lb-logo"><h1>Arena <span>Atışma</span></h1><p class="sub">Dostlarınla 3D atışma</p></div>
+      <div id="rankline"></div>
+      <nav class="lb-nav" aria-label="Menyu">
+        <button class="tbn" id="open-acc" type="button">Hesab · giriş</button>
+        <button class="tbn" id="open-prog" type="button">Tapşırıqlar · rütbə · dəri</button>
+        <button class="tbn" id="open-settings" type="button">Ayarlar</button>
+      </nav>
+    </header>
+
+    <section class="lb-hero" aria-label="Rejim">
+      <figure id="hero">
+        <img id="hero-img" src="mode-ffa.jpg" alt="" onerror="this.style.visibility='hidden'">
+        <figcaption>
+          <small id="hero-k">Seçilmiş rejim</small>
+          <h2 id="hero-t">Hamı hamıya</h2>
+          <p id="hero-d"></p>
+          <div id="hero-c"></div>
+        </figcaption>
+      </figure>
+      <label id="mode-lbl">Rejim seç (yalnız yeni otaq yaradanda)</label>
+      <div id="modes" role="radiogroup" aria-labelledby="mode-lbl">
+        <button type="button" class="mc" data-m="ffa" role="radio"><img src="mode-ffa.jpg" alt="" loading="lazy" onerror="this.remove()"><span class="mt"><b>Hamı hamıya</b><i>Hər kəs təkdir</i></span></button>
+        <button type="button" class="mc" data-m="tdm" role="radio"><img src="mode-tdm.jpg" alt="" loading="lazy" onerror="this.remove()"><span class="mt"><b>Komanda</b><i>Qırmızı və Mavi</i></span></button>
+        <button type="button" class="mc" data-m="ctf" role="radio"><img src="mode-ctf.jpg" alt="" loading="lazy" onerror="this.remove()"><span class="mt"><b>Bayraq tutma</b><i>3 bayraq</i></span></button>
+        <button type="button" class="mc" data-m="coop" role="radio"><img src="mode-coop.jpg" alt="" loading="lazy" onerror="this.remove()"><span class="mt"><b>Birgə: botlar</b><i>Dalğalara qarşı</i></span></button>
+        <button type="button" class="mc" data-m="br" role="radio"><img src="mode-br.jpg" alt="" loading="lazy" onerror="this.remove()"><span class="mt"><b>Battle Royale</b><i>Son sağ qalan</i></span></button>
+        <button type="button" class="mc" data-m="zombie" role="radio"><img src="mode-zombie.jpg" alt="" loading="lazy" onerror="this.remove()"><span class="mt"><b>Zombi salqını</b><i>10 mərhələ</i></span></button>
+      </div>
+      <select id="mode" class="vh" aria-hidden="true" tabindex="-1">
+        <option value="ffa">Hamı hamıya qarşı</option>
+        <option value="tdm">Komanda döyüşü</option>
+        <option value="ctf">Bayraq tutma</option>
+        <option value="coop">Birgə: botlara qarşı</option>
+        <option value="br">Battle Royale</option>
+        <option value="zombie">Zombi salqını</option>
+      </select>
+      <details class="lb-help">
+        <summary>Necə oynanır? Düymələr</summary>
+        <p class="hint touchonly">Telefonda: solda joystik, sağda ekranı sürüşdürərək ətrafa baxın, düymələrlə atəş edin. Telefonu üfüqi tutun.</p>
+        <div class="keys">
       <span><b>W A S D</b> hərəkət</span><span><b>Siçan</b> ətrafa bax</span>
       <span><b>Sol klik</b> at</span><span><b>Sağ klik</b> nişan al</span>
       <span><b>Boşluq</b> tullan</span><span><b>Ctrl</b> sürətli qaç</span>
@@ -413,6 +479,29 @@ body.editing .sel { outline: 3px solid var(--amber) !important; background-color
       <span><b>E</b> maşına min/düş</span><span><b>1 2 3</b> silah slotu</span><span><b>Q</b> silahı at</span><span><b>B</b> mağaza (zombi)</span><span><b>L</b> fənər</span><span><b>M</b> böyük xəritə</span><span><b>E basılı</b> dostu qaldır</span><span><b>F</b> bomba/tüstü at (təsadüfi)</span><span><b>R</b> doldur</span><span><b>G / H</b> yalnız bomba / yalnız tüstü</span><span><b>Tab</b> xal cədvəli</span>
       <span><b>Enter</b> söhbət</span><span><b>Esc</b> fasilə</span>
     </div>
+      </details>
+    </section>
+
+    <aside class="lb-side">
+      <label for="name">Adın</label>
+      <input type="text" id="name" maxlength="14" required>
+      <p id="err" role="alert"></p>
+      <button class="go" id="quick" type="button">Oyna</button>
+      <label for="room">Otaq kodu</label>
+      <input type="text" id="room" maxlength="8" placeholder="Boş burax: yeni otaq yaradılır">
+      <button class="alt" id="go" type="submit">Koda qoşul / yeni otaq</button>
+      <p class="hint">Dostların eyni kodu yazıb sənin otağına qoşulur.</p>
+      <label>Açıq otaqlar</label>
+      <div id="roomlist"></div>
+      <label for="map">Xəritə</label>
+      <select id="map">
+        <option value="arena">Arena: böyük beton meydança, silahlar hazırdır</option>
+      </select>
+      <p class="hint" id="map-hint">Battle Royale və zombi rejimində xəritə avtomatik seçilir.</p>
+      <label for="sens">Siçan həssaslığı</label>
+      <input type="range" id="sens" min="0.2" max="3" step="0.05" value="1">
+      <label class="chk fschk"><input type="checkbox" id="fs" checked><span>Tam ekran (Ctrl düymələrinin brauzer qısayolları ilə toqquşmaması üçün açıq saxlayın)</span></label>
+    </aside>
   </form>
 </div>
 

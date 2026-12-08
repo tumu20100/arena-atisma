@@ -26,7 +26,7 @@
   var pendX = 0, pendY = 0; // toxunma ilə baxış: yumşaldılmış növbə
   var IS_TOUCH = false;
   try { IS_TOUCH = (('ontouchstart' in window) || navigator.maxTouchPoints > 0) && !!window.matchMedia && window.matchMedia('(pointer: coarse)').matches; } catch (e) {}
-  var MODE_NAMES = { ffa: 'Hamı hamıya qarşı', tdm: 'Komanda döyüşü', coop: 'Birgə: botlara qarşı', zombie: 'Zombi salqını', br: 'Battle Royale' };
+  var MODE_NAMES = { ffa: 'Hamı hamıya qarşı', tdm: 'Komanda döyüşü', coop: 'Birgə: botlara qarşı', zombie: 'Zombi salqını', br: 'Battle Royale', ctf: 'Bayraq tutma' };
   var TEAM_NAMES = { red: 'Qırmızı', blue: 'Mavi' };
 
   if (typeof THREE === 'undefined') {
@@ -1486,7 +1486,7 @@
   var VEST_BASE = new THREE.Color(0x3b4632);
   function entityColor(id, bot) {
     if (bot) return new THREE.Color(0x7a1f1f);
-    if (mode === 'tdm') {
+    if (mode === 'tdm' || mode === 'ctf') {
       var r = roster.get(id), t = r && r.team;
       return new THREE.Color(t === 'red' ? 0xd9434a : t === 'blue' ? 0x3f7be0 : 0x888888);
     }
@@ -1684,7 +1684,7 @@
     if (!r.bot) { var rro = roster.get(r.id); applyRemoteSkin(r, (rro && rro.sk) || 'default'); }
     var name = r.bot ? 'Bot' : nameOf(r.id);
     var col = '#ffffff';
-    if (mode === 'tdm' && !r.bot) { var ro = roster.get(r.id); col = ro && ro.team === 'red' ? '#ff8d92' : '#8db5ff'; }
+    if ((mode === 'tdm' || mode === 'ctf') && !r.bot) { var ro = roster.get(r.id); col = ro && ro.team === 'red' ? '#ff8d92' : '#8db5ff'; }
     var key = name + col;
     if (key === r.tagKey) return;
     if (r.tag) { r.group.remove(r.tag); r.tag.material.map.dispose(); r.tag.material.dispose(); }
@@ -2086,6 +2086,13 @@
   }
 
   function updateScoreline() {
+    if (mode === 'ctf') {
+      var ct = meta.ct | 0, cm = Math.floor(ct / 60), cs = ('0' + (ct % 60)).slice(-2);
+      setHTML('scoreline', '<span class="r">QIRMIZI ' + (meta.r | 0) + '</span> &nbsp;·&nbsp; <span class="b">' + (meta.b | 0) + ' MAVİ</span>');
+      var carrying = ctfCarrying();
+      setText('subline', carrying ? '⚑ BAYRAĞI DAŞIYIRSAN! Öz bazana qaç (öz bayrağın yerində olmalıdır)' : 'Düşmən bayrağını götür və bazana apar · hədəf 3 · ' + cm + ':' + cs);
+      return;
+    }
     if (mode === 'tdm') {
       setHTML('scoreline', '<span class="r">QIRMIZI ' + (meta.r | 0) + '</span> &nbsp;·&nbsp; <span class="b">' + (meta.b | 0) + ' MAVİ</span>');
       setText('subline', 'Komandan: ' + (TEAM_NAMES[myTeam] || '') + ' · hədəf 30');
@@ -2136,7 +2143,7 @@
       td.appendChild(dot);
       td.appendChild(document.createTextNode(r.name));
       var tt = document.createElement('td');
-      tt.textContent = mode === 'tdm' ? (TEAM_NAMES[r.team] || '') : '';
+      tt.textContent = (mode === 'tdm' || mode === 'ctf') ? (TEAM_NAMES[r.team] || '') : '';
       var tk = document.createElement('td'); tk.textContent = r.k;
       var tdd = document.createElement('td'); tdd.textContent = r.d;
       tr.appendChild(td); tr.appendChild(tt); tr.appendChild(tk); tr.appendChild(tdd);
@@ -2411,6 +2418,7 @@
   function updateEffects2(now) {
     updateClouds(now);
     updatePingMarks(now);
+    guard('flags', function () { updateFlags(now); });
     for (var i = booms.length - 1; i >= 0; i--) {
       var b = booms[i], p = (now - b.t0) / 450;
       if (p >= 1) { scene.remove(b.m); b.mat.dispose(); booms.splice(i, 1); continue; }
@@ -2653,6 +2661,7 @@
     snap: function (m) {
       var now = performance.now();
       meta = m.m;
+      if (meta.fl) flagState = meta.fl;
       updateZone();
       var seen = {}, bossSeen = false;
       for (var i = 0; i < m.p.length; i++) {
@@ -2830,7 +2839,7 @@
       var t = String(m.text || ''), nm = ($('name').value || '').trim();
       var won = false;
       if (mode === 'ffa' || mode === 'br') won = t.indexOf(': ' + nm) >= 0 && /qalib/i.test(t);
-      else if (mode === 'tdm') won = (myTeam === 'red' && t.indexOf('Qırmızı') >= 0) || (myTeam === 'blue' && t.indexOf('Mavi') >= 0);
+      else if (mode === 'tdm' || mode === 'ctf') won = (myTeam === 'red' && t.indexOf('Qırmızı') >= 0) || (myTeam === 'blue' && t.indexOf('Mavi') >= 0);
       else if (mode === 'zombie' || mode === 'coop') won = /^QALİB/.test(t);
       if (won) { progStat('wins'); grantXP(100, 'qələbə'); if (mode === 'br') progStat('brtop3'); }
       showMsg(m.text, 'Yeni oyun ' + Math.round(m.ms / 1000) + ' saniyəyə başlayır');
@@ -2844,6 +2853,7 @@
       updateBoardVisibility();
       addFeed('Yeni oyun başladı');
     },
+    ctf: function (m) { ctfEvent(m); },
     chat: function (m) { if (MUTED[String(m.name).toLowerCase()]) return; addFeed(m.name + ': ' + m.text, 'chat'); },
     kicked: function (m) { giveUp = true; showDc('Otaqdan çıxarıldın', m.text || ''); }
   };
@@ -2894,10 +2904,42 @@
   }, 50);
 
   $('mode').addEventListener('change', function () {
-    var mv = $('mode').value, coop = mv === 'coop' || mv === 'zombie';
-    if (mv === 'coop') $('map').value = 'arena';
+    var mv = $('mode').value, coop = mv === 'coop' || mv === 'zombie' || mv === 'ctf';
+    if (mv === 'coop' || mv === 'ctf') $('map').value = 'arena';
     $('map').disabled = coop;
+    var cards = document.querySelectorAll('#modes .mc');
+    for (var i = 0; i < cards.length; i++) { var on = cards[i].getAttribute('data-m') === mv; cards[i].classList.toggle('on', on); cards[i].setAttribute('aria-checked', on ? 'true' : 'false'); }
+    try { localStorage.setItem('arena-mode', mv); } catch (e) {}
+    heroShow(mv);
   });
+  var MODE_INFO = {
+    ffa: ['Hamı hamıya', 'Hər kəs təkdir. 20 öldürməyə ilk çatan qalib gəlir. Öləndə bir neçə saniyədən sonra yenidən doğulursan.', ['Arena', '2-12 oyunçu', '20 öldürmə']],
+    tdm: ['Komanda döyüşü', 'Qırmızı və Mavi komanda. Komandanın ümumi 30 öldürməyə çatması lazımdır. Komanda yoldaşına atəş getmir.', ['Arena', '2 komanda', '30 xal']],
+    ctf: ['Bayraq tutma', 'Düşmən bayrağını götür və öz bazana apar. Öz bayrağın yerində olmalıdır. 3 bayraq gətirən komanda qalib gəlir.', ['Arena', '2 komanda', '3 bayraq · 10 dəq']],
+    coop: ['Birgə: botlara qarşı', 'Dostlarınla birlikdə botların dalğalarına qarşı dur. Hər dalğa əvvəlkindən güclüdür.', ['Arena', 'Birgə', 'Dalğalar']],
+    br: ['Battle Royale', 'Açıq dünyada silah tap, daralan zonadan qaç, sonuncu sağ qalan ol. Tək də oynaya bilərsən, botlar qoşulur.', ['Açıq ada', 'Daralan zona', 'Maşınlar']],
+    zombie: ['Zombi salqını', 'Şəhərdə 10 mərhələ zombilərə qarşı sağ qal. Xalla silah və təkmilləşdirmə al, yıxılan dostunu qaldır.', ['Şəhər', '1-12 oyunçu', '10 mərhələ']]
+  };
+  function heroShow(mv) {
+    var d = MODE_INFO[mv]; if (!d || !$('hero-t')) return;
+    var im = $('hero-img');
+    im.style.visibility = 'visible';
+    if (im.getAttribute('src') !== 'mode-' + mv + '.jpg') im.setAttribute('src', 'mode-' + mv + '.jpg');
+    $('hero-t').textContent = d[0]; $('hero-d').textContent = d[1];
+    $('hero-c').innerHTML = d[2].map(function (c) { return '<span>' + c + '</span>'; }).join('');
+    $('map-hint').textContent = (mv === 'br' || mv === 'zombie' || mv === 'coop' || mv === 'ctf') ? 'Bu rejimdə xəritə avtomatik seçilir.' : 'Xəritəni seçə bilərsən.';
+  }
+  (function () {
+    var cards = document.querySelectorAll('#modes .mc');
+    for (var i = 0; i < cards.length; i++) cards[i].addEventListener('click', function () {
+      $('mode').value = this.getAttribute('data-m');
+      $('mode').dispatchEvent(new Event('change'));
+    });
+    var sv = ''; try { sv = localStorage.getItem('arena-mode') || ''; } catch (e) {}
+    if (!/^(ffa|tdm|ctf|coop|br|zombie)$/.test(sv)) sv = $('mode').value;
+    $('mode').value = sv;
+    $('mode').dispatchEvent(new Event('change'));
+  })();
 
 
   /* ======================= Silah seçimi (arena) ======================= */
@@ -3780,6 +3822,68 @@
     scene.remove(p.g); p.sp.material.map.dispose(); p.sp.material.dispose();
     pingMarks.delete(id);
   }
+  /* ---- bayraq tutma (CTF) ---- */
+  var flagObjs = null, flagState = [[0, 0, 0, 1], [0, 0, 0, 1]], FLAG_HOME = [[0, -39], [0, 39]];
+  var FLAG_COL = [0xd9434a, 0x3f7be0], FLAG_NAME = ['Qırmızı', 'Mavi'];
+  function ctfCarrying() { return mode === 'ctf' && joined && (flagState[0][0] === me.id || flagState[1][0] === me.id); }
+  function buildFlags() {
+    flagObjs = [];
+    for (var i = 0; i < 2; i++) {
+      var g = new THREE.Group(), col = FLAG_COL[i];
+      var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 3.2, 8), new THREE.MeshBasicMaterial({ color: 0xdddddd }));
+      pole.position.y = 1.6; g.add(pole);
+      var cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.9), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide }));
+      cloth.position.set(0.7, 2.7, 0); g.add(cloth);
+      var beam = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 40, 10, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.55, depthWrite: false, fog: false }));
+      beam.position.y = 20; g.add(beam);
+      var ring = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 0.08, 28, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }));
+      ring.position.y = 0.06; g.add(ring);
+      g.visible = false; scene.add(g);
+      var el = document.createElement('div'); el.className = 'flagmk'; el.hidden = true;
+      el.style.color = '#' + new THREE.Color(col).getHexString();
+      $('hud').appendChild(el);
+      flagObjs.push({ g: g, cloth: cloth, beam: beam, ring: ring, el: el });
+    }
+  }
+  function updateFlags(now) {
+    var on = mode === 'ctf' && joined && world;
+    if (!on) { if (flagObjs) flagObjs.forEach(function (o) { o.g.visible = false; o.el.hidden = true; }); return; }
+    if (!flagObjs) buildFlags();
+    for (var i = 0; i < 2; i++) {
+      var o = flagObjs[i], f = flagState[i], carried = f[0] !== 0, mine = f[0] === me.id;
+      var x = f[1], z = f[2];
+      if (!f[1] && !f[2] && f[3]) { x = FLAG_HOME[i][0]; z = FLAG_HOME[i][1]; }
+      o.g.visible = !mine;
+      o.g.position.set(x, carried ? 1.0 : 0, z);
+      o.g.scale.set(carried ? 0.55 : 1, carried ? 0.55 : 1, carried ? 0.55 : 1);
+      o.beam.visible = !carried;
+      o.ring.visible = !carried;
+      o.cloth.rotation.y = Math.sin(now * 0.004 + i) * 0.35;
+      // ekran işarəsi
+      var v = new THREE.Vector3(x, 3.4, z).project(camera);
+      var behind = v.z > 1 || v.z < -1;
+      var d = Math.round(Math.hypot(x - me.x, z - me.z));
+      var lbl = (carried ? '⚑ daşınır ' : f[3] ? '⚑ ' : '⚑ yerdə ') + FLAG_NAME[i] + ' · ' + d + ' m';
+      o.el.textContent = lbl;
+      o.el.hidden = behind || mine;
+      o.el.style.left = ((v.x * 0.5 + 0.5) * 100).toFixed(1) + '%';
+      o.el.style.top = ((-v.y * 0.5 + 0.5) * 100).toFixed(1) + '%';
+    }
+  }
+  function ctfEvent(m) {
+    var fi = m.f === 'red' ? 0 : 1, fn = FLAG_NAME[fi], who = m.name || '?';
+    if (m.ev === 'take') { addFeed('⚑ ' + who + ' ' + fn + ' bayrağını götürdü', 'chat'); if (m.id === me.id) showMsg('Bayrağı götürdün!', 'Öz bazana qaç', 2500); sfx(m.id === me.id); }
+    else if (m.ev === 'drop') { addFeed('⚑ ' + fn + ' bayrağı düşdü (' + who + ')', 'chat'); }
+    else if (m.ev === 'ret') { addFeed('⚑ ' + fn + ' bayrağı yerinə qayıtdı' + (m.name ? ' (' + who + ')' : ''), 'chat'); }
+    else if (m.ev === 'cap') {
+      var good = m.team === myTeam;
+      addFeed('⚑ ' + who + ' bayraq apardı! ' + (m.team === 'red' ? 'Qırmızı' : 'Mavi') + ' xal qazandı', 'chat');
+      showMsg(good ? 'Komandan xal qazandı!' : 'Düşmən xal qazandı', who, 3000);
+      if (settings.sound && audio()) { tone(good ? 660 : 220, 0.15, 0.2, 'square'); setTimeout(function () { tone(good ? 880 : 180, 0.25, 0.2, 'square'); }, 150); }
+    }
+    function sfx(self) { if (settings.sound && audio()) tone(self ? 740 : 520, 0.12, 0.18, 'square'); }
+    updateScoreline();
+  }
   function updatePingMarks(now) {
     pingMarks.forEach(function (p, id) {
       if (now > p.until) { removePingMark(id); return; }
@@ -3807,7 +3911,7 @@
 
 
   /* ======================= Sürətli oyun, otaq siyahısı, öyrədici, izləmə ======================= */
-  var MODE_LABEL = { ffa: 'Hamı hamıya', tdm: 'Komanda', coop: 'Birgə', br: 'Battle Royale', zombie: 'Zombi' };
+  var MODE_LABEL = { ffa: 'Hamı hamıya', tdm: 'Komanda', coop: 'Birgə', br: 'Battle Royale', zombie: 'Zombi', ctf: 'Bayraq' };
   function loadRooms(cb) {
     try {
       fetch('/rooms', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (l) { cb(Array.isArray(l) ? l : []); }, function () { cb(null); });
